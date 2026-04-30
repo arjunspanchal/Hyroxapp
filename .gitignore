@@ -31,7 +31,12 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
 .env*.local
+
+# server
+server/node_modules/
+server/dist/
 
 # typescript
 *.tsbuildinfo

@@ -1,0 +1,481 @@
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { ExerciseCard } from '../../src/components/ExerciseCard';
+import { Card } from '../../src/components/Card';
+import { Button } from '../../src/components/Button';
+import { ExpandableCalendar } from '../../src/components/ExpandableCalendar';
+import { AppHeader } from '../../src/components/AppHeader';
+import { WeekProgress } from '../../src/components/WeekProgress';
+import { WeekOverviewModal } from '../../src/components/WeekOverviewModal';
+import { useWorkout } from '../../src/hooks/useWorkout';
+import { usePlan } from '../../src/hooks/usePlan';
+import { useAuth } from '../../src/context/AuthContext';
+import { useProfile } from '../../src/hooks/useProfile';
+import { Colors, Spacing, FontSize, FontWeight, BorderRadius } from '../../src/lib/constants';
+import { annotateWorkout, swapCount } from '../../src/lib/annotations/annotateWorkout';
+import { useUnits } from '../../src/hooks/useUnits';
+
+const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+const capitalize = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s);
+
+export default function TodayScreen() {
+  const {
+    weekData,
+    selectedWorkout,
+    selectedDayNumber,
+    setSelectedDayNumber,
+    isRestDay,
+    hasPlan,
+    isViewingToday,
+    weekStats,
+    loading,
+    error,
+    activeExerciseIndex,
+    completeWorkout,
+    assignPlan,
+    goToDate,
+    navigating,
+  } = useWorkout();
+  const { user } = useAuth();
+  const { profile } = useProfile();
+  const { plan, setWorkoutStatus, refresh: refreshPlan } = usePlan();
+  const { units } = useUnits();
+
+  // Render-time annotation: swap suggestions + pace targets. Pure function.
+  // Memo invalidates on profile.updated_at so post-onboarding edits or
+  // race-result entries re-flow annotations on the next render. Also
+  // invalidates on units change so pace ranges re-format.
+  const annotatedWorkout = useMemo(
+    () => (selectedWorkout ? annotateWorkout(selectedWorkout, profile, units) : null),
+    [selectedWorkout?.id, profile?.user_id, profile?.updated_at, units, selectedWorkout]
+  );
+  const swapsNeeded = annotatedWorkout ? swapCount(annotatedWorkout) : 0;
+
+  const [weekOverviewVisible, setWeekOverviewVisible] = useState(false);
+
+  const firstName = getFirstName(profile?.full_name, user?.email);
+
+  // ─── Loading state ───
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.centerState}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+          <Text style={styles.stateText}>Loading this week…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ─── Error state ───
+  if (error) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.centerState}>
+          <Ionicons name="alert-circle-outline" size={56} color={Colors.error} />
+          <Text style={styles.stateTitle}>Something went wrong</Text>
+          <Text style={styles.stateText}>{error}</Text>
+          <Button title="Retry" onPress={assignPlan} size="lg" style={{ marginTop: Spacing.lg }} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ─── No plan state ───
+  if (!hasPlan) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.centerState}>
+          <Ionicons name="barbell-outline" size={56} color={Colors.primary} />
+          <Text style={styles.stateTitle}>No plan yet</Text>
+          <Text style={styles.stateText}>Generate a training plan to get started.</Text>
+          <Button title="Generate plan" onPress={assignPlan} size="lg" style={{ marginTop: Spacing.lg }} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // We have a plan — render the full screen
+  const week = weekData!.week!;
+  const todayDayNumber = weekData!.today_day_number;
+
+  // Greeting logic
+  let greetingMain: string;
+  let greetingSub: string;
+  if (!isViewingToday) {
+    // Preview mode — show which day + short date we're looking at
+    const viewedDate = (() => {
+      const monday = new Date(week.start_date);
+      monday.setDate(monday.getDate() + (selectedDayNumber - 1));
+      return monday.toLocaleDateString('en-US', {
+        day: 'numeric',
+        month: 'short',
+      });
+    })();
+    greetingMain = `${DAY_NAMES[selectedDayNumber]} · ${viewedDate}`;
+    greetingSub = isRestDay ? 'Rest day — no workout scheduled.' : 'Tap Back to today to log this session.';
+  } else if (isRestDay) {
+    greetingMain = `Rest up, ${firstName}`;
+    greetingSub = 'Recovery fuels progress.';
+  } else if (selectedWorkout?.is_completed) {
+    greetingMain = `Nice work, ${firstName}`;
+    greetingSub = 'Workout logged. Rest up.';
+  } else {
+    greetingMain = `Hey ${firstName}`;
+    greetingSub = "Today's session is ready when you are.";
+  }
+
+  // Intensity zone color for the badge on the workout card
+  const zoneColors: Record<string, string> = {
+    recovery: Colors.recoveryGreen,
+    easy: Colors.recoveryGreen,
+    moderate: Colors.recoveryYellow,
+    hard: Colors.error,
+    max: Colors.error,
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader busy={navigating} showBell />
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        {/* Week Selector Header */}
+        <View style={styles.weekHeader}>
+          <Text style={styles.weekHeaderLabel}>
+            Week <Text style={styles.weekHeaderNumber}>{week.number}</Text>
+            <Text style={styles.weekHeaderTotal}> of {week.total}</Text>
+            <Text style={styles.weekHeaderTotal}> · {capitalize(week.phase)}</Text>
+          </Text>
+        </View>
+
+        {/* Week / Month Calendar */}
+        <ExpandableCalendar
+          planStartDate={plan?.start_date || null}
+          planWeeks={plan?.weeks || []}
+          currentWeekNumber={week.number}
+          currentWeekStartDate={week.start_date}
+          currentWeekWorkouts={weekData!.workouts}
+          todayDayNumber={todayDayNumber}
+          selectedDayNumber={selectedDayNumber}
+          raceDate={profile?.race_date || null}
+          onDayPress={setSelectedDayNumber}
+          onDatePress={(iso) => goToDate(iso, plan ? { plan } : undefined)}
+        />
+
+        {/* Greeting */}
+        <View style={styles.greeting}>
+          <Text style={styles.greetingMain}>{greetingMain}</Text>
+          <View style={styles.greetingAccent} />
+          <Text style={styles.greetingSub}>{greetingSub}</Text>
+        </View>
+
+        {/* Week Progress */}
+        <WeekProgress
+          weekNumber={week.number}
+          workoutsCompleted={weekStats.workoutsCompleted}
+          workoutsTotal={weekStats.workoutsTotal}
+          minutesCompleted={weekStats.minutesCompleted}
+          minutesTotal={weekStats.minutesTotal}
+          phase={week.phase}
+          onPress={() => setWeekOverviewVisible(true)}
+        />
+
+        {/* Back-to-today button when previewing */}
+        {!isViewingToday && (
+          <Button
+            title="Back to Today"
+            onPress={() => setSelectedDayNumber(todayDayNumber)}
+            variant="ghost"
+            size="md"
+            style={{ marginTop: Spacing.md }}
+          />
+        )}
+
+        {/* Rest Day Card */}
+        {isRestDay && (
+          <View style={styles.restDayCard}>
+            <Ionicons name="bed-outline" size={48} color={Colors.primary} />
+            <Text style={styles.restDayTitle}>Rest day</Text>
+            <Text style={styles.restDayText}>Recover and come back stronger.</Text>
+            <Text style={styles.restDayTip}>Hydrate, stretch, and get quality sleep.</Text>
+          </View>
+        )}
+
+        {/* Workout Card */}
+        {selectedWorkout && (
+          <>
+            <Card variant="highlight" style={styles.workoutCard}>
+              <View style={styles.workoutCardHeader}>
+                <Text style={styles.workoutTitle}>{selectedWorkout.title}</Text>
+                <View style={[styles.intensityBadge, { backgroundColor: zoneColors[selectedWorkout.intensity_zone] || Colors.recoveryYellow }]}>
+                  <Text style={styles.intensityText}>{capitalize(selectedWorkout.intensity_zone)}</Text>
+                </View>
+              </View>
+              <View style={styles.workoutMeta}>
+                <View style={styles.metaItem}>
+                  <Text style={styles.metaValue}>{selectedWorkout.estimated_duration}</Text>
+                  <Text style={styles.metaLabel}>min</Text>
+                </View>
+                <View style={styles.metaDivider} />
+                <View style={styles.metaItem}>
+                  <Text style={styles.metaValue}>{selectedWorkout.exercises.length}</Text>
+                  <Text style={styles.metaLabel}>exercises</Text>
+                </View>
+                <View style={styles.metaDivider} />
+                <View style={styles.metaItem}>
+                  <Text style={styles.metaValue}>{capitalize(selectedWorkout.type)}</Text>
+                  <Text style={styles.metaLabel}>type</Text>
+                </View>
+              </View>
+              {swapsNeeded > 0 && (
+                <Text style={styles.swapHint}>
+                  {swapsNeeded === 1 ? '1 equipment swap suggested' : `${swapsNeeded} equipment swaps suggested`}
+                </Text>
+              )}
+            </Card>
+
+            {/* Exercises */}
+            <Text style={styles.sectionTitle}>Exercises</Text>
+            {annotatedWorkout?.exercises.map((exercise, index) => (
+              <ExerciseCard
+                key={exercise.id}
+                exercise={exercise}
+                index={index}
+                isActive={isViewingToday && index === activeExerciseIndex}
+                annotation={exercise.annotation}
+              />
+            ))}
+
+            {/* Start button — only on today's workout, only if not skipped */}
+            {isViewingToday && !selectedWorkout.is_completed && selectedWorkout.status !== 'skipped' && (
+              <Button
+                title="Start workout"
+                onPress={() =>
+                  router.push({
+                    pathname: '/workout-session',
+                    params: { workoutId: selectedWorkout.id },
+                  })
+                }
+                size="lg"
+                style={{ marginTop: Spacing.lg, marginBottom: Spacing.sm }}
+              />
+            )}
+
+            {/* Skip / Undo skip — for today only, never on past or future preview.
+                Plan-edit affordance per the v1 contract: workouts are read-only
+                except for same-week swap (on plan tab) and skip (here). */}
+            {isViewingToday && !selectedWorkout.is_completed && (
+              <Button
+                title={selectedWorkout.status === 'skipped' ? 'Undo skip' : 'Skip this workout'}
+                variant="ghost"
+                size="md"
+                style={{ marginBottom: Spacing.lg }}
+                onPress={() => {
+                  const isSkipped = selectedWorkout.status === 'skipped';
+                  if (isSkipped) {
+                    setWorkoutStatus(selectedWorkout.id, 'pending').then(() => refreshPlan());
+                    return;
+                  }
+                  Alert.alert(
+                    'Skip this workout?',
+                    "We'll mark it as skipped — no log recorded. You can undo until the day passes.",
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Skip',
+                        style: 'destructive',
+                        onPress: () => setWorkoutStatus(selectedWorkout.id, 'skipped').then(() => refreshPlan()),
+                      },
+                    ]
+                  );
+                }}
+              />
+            )}
+
+            {isViewingToday && selectedWorkout.is_completed && (
+              <View style={styles.completedCard}>
+                <Ionicons name="checkmark-circle" size={44} color={Colors.primary} />
+                <Text style={styles.completedText}>Done</Text>
+                <Text style={styles.completedSub}>Workout complete</Text>
+              </View>
+            )}
+          </>
+        )}
+
+      </ScrollView>
+
+      {/* Week Overview Modal */}
+      <WeekOverviewModal
+        visible={weekOverviewVisible}
+        onClose={() => setWeekOverviewVisible(false)}
+        weekNumber={week.number}
+        totalWeeks={week.total}
+        phase={week.phase}
+        startDate={week.start_date}
+        workouts={weekData!.workouts}
+        onSelectDay={setSelectedDayNumber}
+      />
+
+    </SafeAreaView>
+  );
+}
+
+function getFirstName(fullName: string | null | undefined, email: string | null | undefined): string {
+  if (fullName) {
+    const first = String(fullName).split(' ')[0];
+    return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+  }
+  if (email) {
+    const handle = String(email).split('@')[0];
+    return handle.charAt(0).toUpperCase() + handle.slice(1).toLowerCase();
+  }
+  return 'there';
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.background },
+  scroll: { padding: Spacing.md },
+
+  // States
+  centerState: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
+  stateTitle: { color: Colors.text, fontSize: FontSize.heading, fontWeight: FontWeight.semibold, marginTop: Spacing.lg },
+  stateText: { color: Colors.textSecondary, fontSize: FontSize.body, textAlign: 'center', marginTop: Spacing.sm, lineHeight: 22 },
+
+  // Top bar — avatar (left), calendar icon (right)
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.xs,
+  },
+  topBarRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatarBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImg: { width: 34, height: 34, borderRadius: 17 },
+  avatarFallback: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.surfaceLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitial: {
+    color: Colors.primary,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.black,
+  },
+  calendarIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+
+  // Week header
+  weekHeader: { alignItems: 'center', marginBottom: Spacing.xs, marginTop: Spacing.xs },
+  weekHeaderLabel: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.medium,
+  },
+  weekHeaderNumber: {
+    color: Colors.text,
+    fontWeight: FontWeight.semibold,
+  },
+  weekHeaderTotal: {
+    color: Colors.textSecondary,
+  },
+
+  // Greeting
+  greeting: { marginTop: Spacing.lg, marginBottom: Spacing.md },
+  greetingMain: {
+    color: Colors.text,
+    fontSize: FontSize.title,
+    fontWeight: FontWeight.bold,
+    letterSpacing: -0.3,
+  },
+  greetingAccent: {
+    width: 0,
+    height: 0,
+  },
+  greetingSub: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.body,
+    marginTop: Spacing.xs,
+  },
+
+  // Workout card
+  workoutCard: { marginTop: Spacing.md, marginBottom: Spacing.sm },
+  swapHint: {
+    color: Colors.recoveryYellow,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.semibold,
+    marginTop: Spacing.sm,
+  },
+  workoutCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.md,
+    gap: Spacing.sm,
+  },
+  workoutTitle: {
+    flex: 1,
+    color: Colors.text,
+    fontSize: FontSize.bodyLarge,
+    fontWeight: FontWeight.semibold,
+  },
+  intensityBadge: {
+    paddingVertical: 4,
+    paddingHorizontal: Spacing.sm + 2,
+    borderRadius: BorderRadius.full,
+  },
+  intensityText: {
+    color: Colors.black,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.semibold,
+  },
+  workoutMeta: { flexDirection: 'row', alignItems: 'center' },
+  metaItem: { flex: 1, alignItems: 'center' },
+  metaValue: { color: Colors.text, fontSize: FontSize.bodyLarge, fontWeight: FontWeight.semibold },
+  metaLabel: { color: Colors.textSecondary, fontSize: FontSize.caption, fontWeight: FontWeight.regular, marginTop: 2 },
+  metaDivider: { width: 1, height: 24, backgroundColor: Colors.border },
+
+  // Exercises
+  sectionTitle: { color: Colors.textSecondary, fontSize: FontSize.body, fontWeight: FontWeight.medium, marginBottom: Spacing.sm, marginTop: Spacing.md },
+
+  // Completed
+  completedCard: { alignItems: 'center', paddingVertical: Spacing.lg, marginTop: Spacing.sm, marginBottom: Spacing.xl },
+  completedText: { color: Colors.text, fontSize: FontSize.heading, fontWeight: FontWeight.semibold, marginTop: Spacing.sm },
+  completedSub: { color: Colors.textSecondary, fontSize: FontSize.body, marginTop: 4 },
+
+  // Rest day
+  restDayCard: { alignItems: 'center', paddingVertical: Spacing.xl, marginTop: Spacing.lg },
+  restDayTitle: { color: Colors.text, fontSize: FontSize.title, fontWeight: FontWeight.bold, letterSpacing: -0.3, marginTop: Spacing.md },
+  restDayText: { color: Colors.textSecondary, fontSize: FontSize.bodyLarge, marginTop: Spacing.sm },
+  restDayTip: { color: Colors.textMuted, fontSize: FontSize.body, marginTop: Spacing.sm },
+
+  // Modal
+});
