@@ -1,11 +1,11 @@
 {
   "expo": {
     "name": "Arcus",
-    "slug": "hyrox-app",
+    "slug": "arcus-training",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "hyrox",
+    "scheme": "arcus",
     "userInterfaceStyle": "dark",
     "splash": {
       "image": "./assets/splash-icon.png",
@@ -14,14 +14,14 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.hyrox.training"
+      "bundleIdentifier": "com.arcus.training"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0E0F11"
       },
-      "package": "com.hyrox.training",
+      "package": "com.arcus.training",
       "edgeToEdgeEnabled": true
     },
     "web": {
