@@ -99,10 +99,10 @@ export default function PlanScreen() {
           <Ionicons name="calendar-outline" size={56} color={Colors.primary} />
           <Text style={styles.stateTitle}>No plan yet</Text>
           <Text style={styles.stateText}>
-            Generate a training plan to see your periodized schedule.
+            Start your 12-week plan to see your periodized schedule. Founder-authored, intermediate Open.
           </Text>
           <Button
-            title="Generate plan"
+            title="Start my plan"
             onPress={async () => {
               await assignPlan();
               await refreshPlan();

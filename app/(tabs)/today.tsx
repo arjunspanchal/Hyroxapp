@@ -107,9 +107,16 @@ export default function TodayScreen() {
       <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.centerState}>
           <Ionicons name="barbell-outline" size={56} color={Colors.primary} />
-          <Text style={styles.stateTitle}>No plan yet</Text>
-          <Text style={styles.stateText}>Generate a training plan to get started.</Text>
-          <Button title="Generate plan" onPress={assignPlan} size="lg" style={{ marginTop: Spacing.lg }} />
+          <Text style={styles.stateTitle}>Let's start training</Text>
+          <Text style={styles.stateText}>
+            Get a 12-week Hyrox plan anchored to your race date. Founder-authored, intermediate Open division.
+          </Text>
+          <Button
+            title="Start my plan"
+            onPress={assignPlan}
+            size="lg"
+            style={{ marginTop: Spacing.lg }}
+          />
         </View>
       </SafeAreaView>
     );
