@@ -129,8 +129,8 @@ export default function ProfileScreen() {
           <MenuRow
             icon="apps-outline"
             label="Connected Apps & Devices"
-            hint="WHOOP"
-            onPress={() => notImplemented('Connected Apps')}
+            hint="Coming soon"
+            onPress={() => notImplemented('Connected Apps & Devices — Apple Health, Strava, Runna coming in v1.1')}
           />
           <MenuRow
             icon="trophy-outline"

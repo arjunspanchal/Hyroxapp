@@ -1,4 +1,7 @@
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
+// Default fallback matches the Fastify default PORT in server/.env (3001).
+// In dev, set EXPO_PUBLIC_API_URL to your laptop's LAN IP (e.g.
+// http://192.168.1.7:3001) so the phone can reach Metro+API.
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001';
 
 class ApiClient {
   private token: string | null = null;
