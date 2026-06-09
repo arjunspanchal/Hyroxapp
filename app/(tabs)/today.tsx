@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +17,8 @@ import { useProfile } from '../../src/hooks/useProfile';
 import { Colors, Spacing, FontSize, FontWeight, BorderRadius } from '../../src/lib/constants';
 import { annotateWorkout, swapCount } from '../../src/lib/annotations/annotateWorkout';
 import { useUnits } from '../../src/hooks/useUnits';
+import { useNewPRsThisWeek } from '../../src/hooks/useNewPRsThisWeek';
+import { formatPRValue } from '../../src/components/PRRow';
 
 const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -44,6 +46,7 @@ export default function TodayScreen() {
   const { profile } = useProfile();
   const { plan, setWorkoutStatus, refresh: refreshPlan } = usePlan();
   const { units } = useUnits();
+  const { newPrs } = useNewPRsThisWeek();
 
   // Render-time annotation: swap suggestions + pace targets. Pure function.
   // Memo invalidates on profile.updated_at so post-onboarding edits or
@@ -193,6 +196,25 @@ export default function TodayScreen() {
             size="md"
             style={{ marginTop: Spacing.md }}
           />
+        )}
+
+        {/* New PRs this week — tap to jump to Personal Records.
+            Shows only auto-detected (source='workout') PRs in last 7d.
+            Specific copy at N=1; generic at N>=2. */}
+        {newPrs.length > 0 && (
+          <TouchableOpacity
+            onPress={() => router.push('/(tabs)/progress')}
+            activeOpacity={0.85}
+            style={styles.newPrsPill}
+          >
+            <Ionicons name="trophy" size={18} color={Colors.primary} />
+            <Text style={styles.newPrsText} numberOfLines={1}>
+              {newPrs.length === 1
+                ? `1 new PR · ${newPrs[0].display_name} · ${formatPRValue(newPrs[0].value, newPrs[0].unit)}`
+                : `${newPrs.length} new PRs this week`}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+          </TouchableOpacity>
         )}
 
         {/* Rest Day Card */}
@@ -424,6 +446,27 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: FontSize.body,
     marginTop: Spacing.xs,
+  },
+
+  // New-PRs pill (auto-detect celebration, links to Activities tab)
+  newPrsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+    backgroundColor: Colors.surfaceTint,
+    borderRadius: BorderRadius.full,
+    paddingVertical: Spacing.sm + 2,
+    paddingHorizontal: Spacing.md,
+    marginTop: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.primaryMuted,
+  },
+  newPrsText: {
+    color: Colors.primary,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.bold,
+    flex: 1,
+    letterSpacing: -0.1,
   },
 
   // Workout card
