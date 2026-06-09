@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, FontWeight } from '../../src/lib/constants';
 
@@ -13,6 +14,13 @@ function TabIcon({ name, color, focused }: { name: any; color: string; focused: 
 }
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+  // iOS home-indicator phones need ~28px bottom padding. Older iPhones,
+  // Android phones, and tablets need only the safe-area inset (often 0
+  // on Android with software-nav). Read insets so the bar sits flush.
+  const bottomPad = Math.max(insets.bottom, Platform.OS === 'android' ? 6 : 12);
+  const barHeight = 56 + bottomPad;
+
   return (
     <Tabs
       screenOptions={{
@@ -21,8 +29,8 @@ export default function TabLayout() {
           backgroundColor: Colors.surface,
           borderTopColor: Colors.border,
           borderTopWidth: 1,
-          height: 88,
-          paddingBottom: 28,
+          height: barHeight,
+          paddingBottom: bottomPad,
           paddingTop: 8,
         },
         tabBarActiveTintColor: Colors.text,
