@@ -116,6 +116,23 @@ export async function prRoutes(server: FastifyInstance) {
           best = r;
         }
       }
+      // `recent`: last N (cap 10) records by achieved_on desc, used by
+      // the client to draw inline sparklines on the category detail
+      // screen. We send them oldest→newest so the client can plot
+      // left-to-right without re-sorting.
+      const sortedDesc = [...list].sort((a, b) => {
+        if (a.achieved_on > b.achieved_on) return -1;
+        if (a.achieved_on < b.achieved_on) return 1;
+        if (a.created_at > b.created_at) return -1;
+        if (a.created_at < b.created_at) return 1;
+        return 0;
+      });
+      const recent = sortedDesc.slice(0, 10).reverse().map((r) => ({
+        value: valueOf(r, d.unit),
+        achieved_on: r.achieved_on,
+        source: r.source,
+      }));
+
       categories[d.category].push({
         slug: d.slug,
         display_name: d.display_name,
@@ -125,6 +142,7 @@ export async function prRoutes(server: FastifyInstance) {
           ? { value: valueOf(best, d.unit), achieved_on: best.achieved_on, source: best.source }
           : null,
         history_count: list.length,
+        recent,
       });
     }
 

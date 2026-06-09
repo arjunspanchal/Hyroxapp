@@ -145,13 +145,76 @@ export interface SetInput {
   done?: boolean;
 }
 
+// ── PR Library types ──────────────────────────────────────────────────
+// Mirrors the server's pr_definitions / pr_records shape exposed by
+// the /api/prs endpoints. value is unit-agnostic — server picks the
+// right column (value_seconds / value_kg / value_reps) based on the
+// definition's unit and returns the raw number here.
+
+export type PRUnit = 'seconds' | 'kg' | 'reps';
+export type PRBetterWhen = 'lower' | 'higher';
+export type PRCategoryKey = 'running' | 'station' | 'strength';
+export type PRSource = 'manual' | 'workout' | 'race';
+
+export interface PRDefinition {
+  slug: string;
+  display_name: string;
+  unit: PRUnit;
+  better_when: PRBetterWhen;
+}
+
+// One record in the recent[] array — used by sparklines on category
+// detail rows. Server-side cap is 10, oldest→newest order.
+export interface PRRecentPoint {
+  value: number;
+  achieved_on: string; // ISO date
+  source: PRSource;
+}
+
+// What the library overview returns for each of the 16 definitions.
+export interface PRDefinitionOverview extends PRDefinition {
+  current: {
+    value: number;
+    achieved_on: string;
+    source: PRSource;
+  } | null;
+  history_count: number;
+  recent: PRRecentPoint[];
+}
+
+export interface PRCategoryOverview {
+  category: PRCategoryKey;
+  definitions: PRDefinitionOverview[];
+}
+
+export interface PRLibrary {
+  categories: PRCategoryOverview[];
+}
+
+// A single record returned by /api/prs/:slug history endpoint.
+export interface PRRecord {
+  id: string;
+  value: number;
+  achieved_on: string;
+  source: PRSource;
+  source_ref_id: string | null;
+  notes: string | null;
+  is_current: boolean;
+  created_at: string;
+}
+
+export interface PRHistoryResponse {
+  definition: PRDefinition;
+  records: PRRecord[];
+}
+
 // New-PR celebration shape, returned in the /api/workouts/:id/complete
 // response. Source: pr-extractors.ts auto-detection. previous_value is
 // null on first-ever PR for that definition.
 export interface NewPR {
   definition_slug: string;
   display_name: string;
-  unit: 'seconds' | 'kg' | 'reps';
+  unit: PRUnit;
   value: number;
   previous_value: number | null;
 }

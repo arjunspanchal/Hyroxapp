@@ -32,6 +32,13 @@ class ApiClient {
       throw new Error(error.message || `HTTP ${response.status}`);
     }
 
+    // 204 No Content responses (e.g. DELETE /api/prs/:id) have no body —
+    // calling response.json() would throw. Return null so callers can
+    // treat success-with-no-body uniformly.
+    if (response.status === 204) {
+      return null as T;
+    }
+
     return response.json();
   }
 

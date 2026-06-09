@@ -401,7 +401,29 @@ export async function workoutRoutes(server: FastifyInstance) {
       exercise_log_ids?: string[];
     };
 
-    // Mark workout as completed
+    // Mark workout as completed. The user_id chain is enforced via JOIN
+    // through plan_weeks → training_plans → user_id; doing this in two
+    // hops keeps the SQL readable without a SECURITY DEFINER function.
+    // First: verify ownership. Then: update.
+    const { data: ownedWorkout, error: ownerLookupError } = await supabase
+      .from('workouts')
+      .select('id, plan_week_id, plan_weeks!inner(plan_id, training_plans!inner(user_id))')
+      .eq('id', id)
+      .single();
+
+    if (ownerLookupError || !ownedWorkout) {
+      reply.code(404).send({ error: 'Workout not found' });
+      return;
+    }
+    // Safe access: nested join shape via supabase-js typed pass-through.
+    const workoutOwnerId = ((ownedWorkout as any).plan_weeks?.training_plans?.user_id) as
+      | string
+      | undefined;
+    if (workoutOwnerId !== userId) {
+      reply.code(403).send({ error: 'Forbidden' });
+      return;
+    }
+
     const { error: updateError } = await supabase
       .from('workouts')
       .update({ is_completed: true })
