@@ -160,6 +160,7 @@ See `SESSIONS.md` for the per-PR log. Last entries:
 - **PR 10** — PR Library UI (Activities tab + Add modal + history + sparklines + Today pill)
 - **PR 11** — Race countdown card, Runna mode, Settings TRAINING/RUN TRACKING sections, celebration haptics + Share, ARCUS brand sweep, About screen
 - **PR 12** — Profile cleanup (no more fake tiers), Fitness Baseline section, multi-race support (/races + /race-form), Race Day Playbook (/race-playbook) with pacing prediction calculator, pull-to-refresh on main tabs, login screen scroll fix, empty-state copy refresh
+- **PR 13** — **Trainer-manages-clients feature** (migration 016 applied to dev) + cross-platform audit. Opens gym/coach onboarding path. iOS + Android both verified clean.
 
 ## New things to test in PR 12
 
@@ -187,6 +188,43 @@ See `SESSIONS.md` for the per-PR log. Last entries:
 
 ### Pull-to-refresh
 - Today / Activities / Plan tabs all support pull-down to refresh.
+
+### Trainer feature — full flow test (PR 13)
+
+This is the biggest new surface in PR 13. Test both sides.
+
+#### As trainer (your own account):
+1. Profile tab → **TRAINER MODE** section → tap "Trainer dashboard". Opens `/trainer` empty state.
+2. Tap "Invite your first athlete" (or the **Invite** button in header).
+3. Enter a real email (use a `+alias` like `arjunspanchal+coach-test@icloud.com` so you can sign up as the athlete on a fresh user).
+4. Tap "Generate invite". You get an 8-character code on screen with Copy + Share buttons.
+5. Copy the code. Tap "Done".
+6. The dashboard now shows "1 pending invite" at the bottom — tap → routes to `/trainer/invitations` (sent list). Status pill should read "Pending".
+
+#### As athlete (sign up as the alias above):
+1. Sign out, sign up with `arjunspanchal+coach-test@icloud.com`, run through onboarding (or skip via the existing flow).
+2. Once at Today screen → Profile tab → **MY TRAINING** → tap "Coaches" → opens `/coaches`.
+3. Pending invite should appear at top with trainer's name + code.
+4. Tap **Accept** → success alert. Now you're under their coaching.
+5. Active coach should appear in "YOUR COACHES" section.
+6. Try the **Enter invite code** modal (key icon in header) — paste a fresh code if testing the manual-entry flow.
+
+#### Back as trainer:
+1. Re-open trainer dashboard. The athlete should appear in the roster.
+2. Tap the athlete card → opens `/trainer/client/[id]` (read-only view).
+3. You should see: race countdown, plan progression (week X of 12, phase badge), quick stats (days/wk, PRs, 500m row), recent workouts.
+4. Header ellipsis → "Remove athlete" prompt. Confirm. They disappear from roster.
+
+#### Edge cases worth poking:
+- Invite to your own email — should reject ("Self invite").
+- Generate two invites to same email while one's pending — should reject ("Already invited").
+- Enter wrong code — should say "Code not found".
+- Enter expired code — should say "Expired" (can't actually test today; trust the server logic).
+- Revoke an invite that was accepted — should be a no-op or graceful.
+
+### Cross-platform audit (PR 13)
+- Tab bar now sits flush with safe area on both iOS and Android (was iOS-tuned). Easiest visual check: open the app on iPhone with home indicator and on Android — bottom of the tab bar should be flush with the system bar, not floating above with empty space.
+- Both Metro bundles (iOS + Android) build clean.
 
 ## Apple Dev / TestFlight
 
