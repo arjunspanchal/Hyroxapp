@@ -202,7 +202,7 @@ export default function ProfileScreen() {
             icon="information-circle-outline"
             label="About"
             hint="v1.0.0"
-            onPress={() => notImplemented('About')}
+            onPress={() => router.push('/about')}
             last
           />
         </Card>
