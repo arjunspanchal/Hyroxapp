@@ -19,6 +19,7 @@ import { annotateWorkout, swapCount } from '../../src/lib/annotations/annotateWo
 import { useUnits } from '../../src/hooks/useUnits';
 import { useNewPRsThisWeek } from '../../src/hooks/useNewPRsThisWeek';
 import { formatPRValue } from '../../src/components/PRRow';
+import { RaceCountdownCard } from '../../src/components/RaceCountdownCard';
 
 const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -175,6 +176,14 @@ export default function TodayScreen() {
           <View style={styles.greetingAccent} />
           <Text style={styles.greetingSub}>{greetingSub}</Text>
         </View>
+
+        {/* Race countdown — phase-aware signal anchoring users to race day */}
+        <RaceCountdownCard
+          raceDate={profile?.race_date ?? plan?.race_date ?? null}
+          raceName={profile?.race_name ?? null}
+          phase={week.phase}
+          onPress={() => router.push('/race-input')}
+        />
 
         {/* Week Progress */}
         <WeekProgress
