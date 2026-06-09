@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert, Image, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert, Image, TouchableOpacity, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,8 +39,6 @@ export default function ProfileScreen() {
 
   // Tier computation — placeholder scoring so the UI feels alive
   // Later this wires to server `points` / workout streak
-  const tier = computeTier(daysPerWeek);
-
   const notImplemented = (feature: string) =>
     Alert.alert(feature, 'Coming soon.');
 
@@ -52,11 +50,12 @@ export default function ProfileScreen() {
           <View style={{ width: 40 }} />
           <Text style={styles.topBrand}>ARCUS</Text>
           <TouchableOpacity
-            onPress={() => notImplemented('Rewards')}
-            style={styles.giftButton}
+            onPress={() => router.push('/settings-general')}
+            style={styles.gearButton}
             activeOpacity={0.85}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Ionicons name="gift-outline" size={20} color={Colors.background} />
+            <Ionicons name="settings-outline" size={20} color={Colors.text} />
           </TouchableOpacity>
         </View>
 
@@ -86,30 +85,6 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Tier card */}
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() => notImplemented('Tier Rewards')}
-          style={styles.tierCard}
-        >
-          <View style={styles.tierBadge}>
-            <Ionicons name="shield" size={36} color={Colors.background} />
-            <Text style={styles.tierBadgeLetter}>H</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.tierName}>{tier.name}</Text>
-            <View style={styles.tierBarTrack}>
-              <View style={[styles.tierBarFill, { width: `${tier.progress * 100}%` }]} />
-            </View>
-            <Text style={styles.tierHint}>
-              {tier.nextName
-                ? `${tier.pointsToNext.toLocaleString()}pts to ${tier.nextName}`
-                : 'Top tier reached'}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
-        </TouchableOpacity>
-
         {/* Quick stats */}
         <View style={styles.statsRow}>
           <StatTile label="DAYS / WK" value={`${daysPerWeek}`} />
@@ -123,35 +98,55 @@ export default function ProfileScreen() {
           />
         </View>
 
-        {/* MY STUFF */}
-        <Text style={styles.sectionTitle}>MY STUFF</Text>
+        {/* Fitness baseline — from onboarding data */}
+        {(profile?.row_500m_seconds || profile?.wall_ball_unbroken || profile?.plank_hold_seconds) && (
+          <>
+            <Text style={styles.sectionTitle}>FITNESS BASELINE</Text>
+            <Card>
+              {profile?.row_500m_seconds ? (
+                <BaselineRow
+                  icon="boat-outline"
+                  label="500m Row"
+                  value={formatTime(profile.row_500m_seconds)}
+                />
+              ) : null}
+              {profile?.wall_ball_unbroken ? (
+                <BaselineRow
+                  icon="basketball-outline"
+                  label="Wall balls unbroken"
+                  value={`${profile.wall_ball_unbroken}`}
+                />
+              ) : null}
+              {profile?.plank_hold_seconds ? (
+                <BaselineRow
+                  icon="time-outline"
+                  label="Plank hold"
+                  value={formatTime(profile.plank_hold_seconds)}
+                  last
+                />
+              ) : null}
+            </Card>
+          </>
+        )}
+
+        {/* MY TRAINING */}
+        <Text style={styles.sectionTitle}>MY TRAINING</Text>
         <Card>
+          <MenuRow
+            icon="trophy-outline"
+            label="Personal Records"
+            onPress={() => router.push('/(tabs)/progress')}
+          />
+          <MenuRow
+            icon="calendar-outline"
+            label="Plan"
+            onPress={() => router.push('/(tabs)/plan')}
+          />
           <MenuRow
             icon="apps-outline"
             label="Connected Apps & Devices"
             hint="Coming soon"
             onPress={() => notImplemented('Connected Apps & Devices — Apple Health, Strava, Runna coming in v1.1')}
-          />
-          <MenuRow
-            icon="trophy-outline"
-            label="Personal Bests"
-            onPress={() => router.push('/(tabs)/progress')}
-          />
-          <MenuRow
-            icon="pricetag-outline"
-            label="Offers"
-            onPress={() => notImplemented('Offers')}
-          />
-          <MenuRow
-            icon="qr-code-outline"
-            label="Codes"
-            onPress={() => notImplemented('Codes')}
-          />
-          <MenuRow
-            icon="ribbon-outline"
-            label="Subscription"
-            hint={tier.name}
-            onPress={() => notImplemented('Subscription')}
             last
           />
         </Card>
@@ -196,7 +191,11 @@ export default function ProfileScreen() {
           <MenuRow
             icon="chatbubble-ellipses-outline"
             label="Send Feedback"
-            onPress={() => notImplemented('Feedback')}
+            onPress={() =>
+              Linking.openURL(
+                'mailto:hello@arcustraining.app?subject=Arcus%20Feedback'
+              ).catch(() => Alert.alert('No email app', 'Set up an email client and try again.'))
+            }
           />
           <MenuRow
             icon="information-circle-outline"
@@ -225,57 +224,35 @@ export default function ProfileScreen() {
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-interface TierInfo {
-  name: string;
-  nextName: string | null;
-  points: number;
-  pointsToNext: number;
-  progress: number; // 0..1 within current tier
-}
-
-function computeTier(daysPerWeek: number): TierInfo {
-  // Placeholder scoring — replace with server-computed points later.
-  // 100pts per week trained + some fluff so the bar isn't empty.
-  const days = Number(daysPerWeek || 4);
-  const weeks = 8; // until we have real workout counts
-  const points = days * weeks * 25;
-
-  const tiers = [
-    { name: 'Bronze', threshold: 0 },
-    { name: 'Silver', threshold: 1000 },
-    { name: 'Gold', threshold: 2500 },
-    { name: 'Platinum', threshold: 5000 },
-    { name: 'Elite', threshold: 10000 },
-  ];
-
-  let current = tiers[0];
-  let next: typeof tiers[number] | null = tiers[1] ?? null;
-  for (let i = 0; i < tiers.length; i++) {
-    if (points >= tiers[i].threshold) {
-      current = tiers[i];
-      next = tiers[i + 1] ?? null;
-    }
-  }
-
-  const pointsToNext = next ? next.threshold - points : 0;
-  const progress = next
-    ? (points - current.threshold) / (next.threshold - current.threshold)
-    : 1;
-
-  return {
-    name: current.name,
-    nextName: next?.name ?? null,
-    points,
-    pointsToNext: Math.max(0, pointsToNext),
-    progress: Math.max(0.02, Math.min(1, progress)),
-  };
-}
-
 function StatTile({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.statTile}>
       <Text style={styles.statValue}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function BaselineRow({
+  icon,
+  label,
+  value,
+  last,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: string;
+  last?: boolean;
+}) {
+  return (
+    <View style={[styles.menuRow, !last && styles.menuRowBorder]}>
+      <View style={styles.menuIconWrap}>
+        <Ionicons name={icon} size={18} color={Colors.primary} />
+      </View>
+      <Text style={styles.menuLabel}>{label}</Text>
+      <View style={styles.menuRight}>
+        <Text style={styles.baselineValue}>{value}</Text>
+      </View>
     </View>
   );
 }
@@ -345,11 +322,11 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.black,
     letterSpacing: 4,
   },
-  giftButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.primary,
+  gearButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -536,6 +513,13 @@ const styles = StyleSheet.create({
   menuHint: {
     color: Colors.textMuted,
     fontSize: FontSize.caption,
+  },
+  baselineValue: {
+    color: Colors.primary,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.black,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.2,
   },
 
   // Sign out

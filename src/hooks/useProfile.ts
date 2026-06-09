@@ -14,6 +14,13 @@ export interface Profile {
   training_day_indices: number[] | null;
   session_duration_min: number | null;
 
+  // Fitness baseline (collected during onboarding step 9)
+  row_500m_seconds: number | null;
+  wall_ball_unbroken: number | null;
+  plank_hold_seconds: number | null;
+  body_weight_kg: number | null;
+  deadlift_ratio: number | null;
+
   // Most recent 5km_run PR (by achieved_on desc). NOT a profile column —
   // derived in useProfile from pr_records. Pace annotation reads this
   // instead of the dropped profiles.five_k_seconds column. null when
