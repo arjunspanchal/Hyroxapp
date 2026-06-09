@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert, TouchableOpacity } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,6 +48,18 @@ export default function TodayScreen() {
   const { plan, setWorkoutStatus, refresh: refreshPlan } = usePlan();
   const { units } = useUnits();
   const { newPrs } = useNewPRsThisWeek();
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Pull-to-refresh refetches week + plan. PRs auto-refresh via
+  // useFocusEffect already.
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshPlan?.(), (useWorkout as any)?.refresh?.()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshPlan]);
 
   // Render-time annotation: swap suggestions + pace targets. Pure function.
   // Memo invalidates on profile.updated_at so post-onboarding edits or
@@ -146,7 +158,18 @@ export default function TodayScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <AppHeader busy={navigating} showBell />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scroll}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Colors.primary}
+            colors={[Colors.primary]}
+          />
+        }
+      >
         {/* Week Selector Header */}
         <View style={styles.weekHeader}>
           <Text style={styles.weekHeaderLabel}>

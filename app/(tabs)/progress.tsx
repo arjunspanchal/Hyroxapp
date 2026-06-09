@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -74,8 +75,18 @@ function bestRecentLabel(cat: PRCategoryOverview): string | null {
 // ── screen ─────────────────────────────────────────────────────────────
 
 export default function ActivitiesScreen() {
-  const { activities, loading: activitiesLoading } = useActivities();
-  const { library, loading: prsLoading } = usePRs();
+  const { activities, loading: activitiesLoading, refresh: refreshActivities } = useActivities();
+  const { library, loading: prsLoading, refresh: refreshPRs } = usePRs();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshActivities?.(), refreshPRs()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshActivities, refreshPRs]);
 
   const totalPRsAcrossLibrary = useMemo(() => {
     if (!library) return 0;
@@ -96,6 +107,14 @@ export default function ActivitiesScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Colors.primary}
+            colors={[Colors.primary]}
+          />
+        }
       >
         {/* Recent activity */}
         <SectionHeader title="Recent activity" />
