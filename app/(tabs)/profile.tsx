@@ -143,10 +143,29 @@ export default function ProfileScreen() {
             onPress={() => router.push('/(tabs)/plan')}
           />
           <MenuRow
+            icon="people-outline"
+            label="Coaches"
+            hint="Trainers who can see your progress"
+            onPress={() => router.push('/coaches')}
+          />
+          <MenuRow
             icon="apps-outline"
             label="Connected Apps & Devices"
             hint="Coming soon"
             onPress={() => notImplemented('Connected Apps & Devices — Apple Health, Strava, Runna coming in v1.1')}
+            last
+          />
+        </Card>
+
+        {/* TRAINER MODE — visible to all users; an entry to the trainer
+            dashboard. Empty roster shows an explainer. */}
+        <Text style={styles.sectionTitle}>TRAINER MODE</Text>
+        <Card>
+          <MenuRow
+            icon="ribbon-outline"
+            label="Trainer dashboard"
+            hint="Manage athletes"
+            onPress={() => router.push('/trainer')}
             last
           />
         </Card>

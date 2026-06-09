@@ -126,6 +126,12 @@ export default function SettingsGeneralScreen() {
             label="Races"
             hint={profile?.race_date ?? 'Set race date'}
             onPress={() => router.push('/races')}
+          />
+          <Row
+            icon="people-outline"
+            label="Coaches"
+            hint="Trainers with access"
+            onPress={() => router.push('/coaches')}
             last
           />
         </Card>
