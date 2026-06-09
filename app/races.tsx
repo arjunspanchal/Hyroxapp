@@ -157,14 +157,24 @@ export default function RacesScreen() {
 
                 <View style={styles.raceActions}>
                   {race.role === 'primary' ? (
-                    <TouchableOpacity
-                      onPress={() => router.push('/race-input')}
-                      style={styles.actionBtn}
-                      activeOpacity={0.7}
-                    >
-                      <Ionicons name="pencil-outline" size={14} color={Colors.text} />
-                      <Text style={styles.actionBtnText}>Edit details</Text>
-                    </TouchableOpacity>
+                    <>
+                      <TouchableOpacity
+                        onPress={() => router.push('/profile-edit')}
+                        style={styles.actionBtn}
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons name="pencil-outline" size={14} color={Colors.text} />
+                        <Text style={styles.actionBtnText}>Edit date</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => router.push('/race-input')}
+                        style={styles.actionBtn}
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons name="analytics-outline" size={14} color={Colors.text} />
+                        <Text style={styles.actionBtnText}>Add race result</Text>
+                      </TouchableOpacity>
+                    </>
                   ) : (
                     <TouchableOpacity
                       onPress={() =>
