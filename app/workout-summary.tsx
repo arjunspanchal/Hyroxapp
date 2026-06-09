@@ -9,10 +9,12 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { Button } from '../src/components/Button';
 import { api } from '../src/lib/api';
 import {
@@ -110,11 +112,17 @@ export default function WorkoutSummaryScreen() {
       );
       const detected = response.new_prs ?? [];
       if (detected.length > 0) {
+        // Haptic punctuation for the celebration moment. Notification
+        // Success is a "ta-DA" pattern; falls back silently on devices
+        // without a Taptic engine.
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         setNewPrs(detected);
         setPhase('celebrating');
         setSaving(false);
         return;
       }
+      // Workout done but no new PRs — softer haptic.
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       router.replace('/(tabs)/today');
     } catch (err: any) {
       Alert.alert('Could not save', err.message || 'Something went wrong.');
@@ -186,7 +194,30 @@ export default function WorkoutSummaryScreen() {
             // visual layout as the previous client-side PB cards but
             // driven off the new_prs response shape.
             <View style={styles.section}>
-              <Text style={styles.sectionLabel}>New personal bests</Text>
+              <View style={styles.celebrateHeader}>
+                <Text style={styles.sectionLabel}>New personal bests</Text>
+                <TouchableOpacity
+                  onPress={async () => {
+                    const lines = newPrs.map((pr) =>
+                      pr.previous_value !== null
+                        ? `🏆 ${pr.display_name}: ${formatPRValue(pr.value, pr.unit)} (was ${formatPRValue(pr.previous_value, pr.unit)})`
+                        : `🏆 ${pr.display_name}: ${formatPRValue(pr.value, pr.unit)} (first record)`
+                    );
+                    const message = `Just hit ${newPrs.length === 1 ? 'a new PR' : `${newPrs.length} new PRs`} on Arcus:\n\n${lines.join('\n')}\n\n#hyrox #training`;
+                    try {
+                      await Share.share({ message });
+                    } catch {
+                      /* user cancelled — no-op */
+                    }
+                  }}
+                  style={styles.shareBtn}
+                  activeOpacity={0.85}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="share-outline" size={16} color={Colors.primary} />
+                  <Text style={styles.shareBtnText}>Share</Text>
+                </TouchableOpacity>
+              </View>
               {newPrs.map((pr) => (
                 <View key={pr.definition_slug} style={styles.pbCard}>
                   <Ionicons name="trophy" size={20} color={Colors.primary} />
@@ -371,6 +402,26 @@ const styles = StyleSheet.create({
   },
 
   // PBs
+  celebrateHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  shareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: Spacing.sm,
+  },
+  shareBtnText: {
+    color: Colors.primary,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.extrabold,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
   pbCard: {
     flexDirection: 'row',
     alignItems: 'center',
