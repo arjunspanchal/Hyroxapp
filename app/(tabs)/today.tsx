@@ -177,12 +177,14 @@ export default function TodayScreen() {
           <Text style={styles.greetingSub}>{greetingSub}</Text>
         </View>
 
-        {/* Race countdown — phase-aware signal anchoring users to race day */}
+        {/* Race countdown — phase-aware signal anchoring users to race day.
+            Tap routes to /races (multi-race list) rather than /race-input
+            so users can manage multiple Hyrox dates per year. */}
         <RaceCountdownCard
           raceDate={profile?.race_date ?? plan?.race_date ?? null}
           raceName={profile?.race_name ?? null}
           phase={week.phase}
-          onPress={() => router.push('/race-input')}
+          onPress={() => router.push('/races')}
         />
 
         {/* Week Progress */}

@@ -26,10 +26,22 @@ import { useAuth } from '../context/AuthContext';
  *     Activities tab's Personal Records section.
  */
 
+export interface UpcomingRace {
+  id: string;             // client-generated uuid
+  name: string;
+  date: string;           // ISO YYYY-MM-DD
+  city?: string | null;
+  division?: 'Open' | 'Pro' | 'Doubles' | 'Relay' | null;
+  // Race role: 'primary' means active plan is anchored to it; only
+  // one race may be primary at a time. Others are 'upcoming'.
+  role?: 'primary' | 'upcoming';
+}
+
 export interface UserPreferences {
   uses_runna?: boolean;
   external_run_tracker?: 'runna' | 'strava' | 'garmin' | 'other' | null;
   has_seen_pr_library?: boolean;
+  upcoming_races?: UpcomingRace[];
 }
 
 export function useUserPreferences() {
@@ -45,6 +57,11 @@ export function useUserPreferences() {
       return;
     }
     const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+    const races = Array.isArray(meta.upcoming_races)
+      ? (meta.upcoming_races as UpcomingRace[]).filter(
+          (r) => r && typeof r.id === 'string' && typeof r.name === 'string' && typeof r.date === 'string'
+        )
+      : [];
     setPrefs({
       uses_runna: typeof meta.uses_runna === 'boolean' ? meta.uses_runna : undefined,
       external_run_tracker:
@@ -56,6 +73,7 @@ export function useUserPreferences() {
           : undefined,
       has_seen_pr_library:
         typeof meta.has_seen_pr_library === 'boolean' ? meta.has_seen_pr_library : undefined,
+      upcoming_races: races,
     });
     setLoading(false);
   }, [user]);

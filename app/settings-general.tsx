@@ -123,9 +123,9 @@ export default function SettingsGeneralScreen() {
           )}
           <Row
             icon="trophy-outline"
-            label="Race details"
+            label="Races"
             hint={profile?.race_date ?? 'Set race date'}
-            onPress={() => router.push('/race-input')}
+            onPress={() => router.push('/races')}
             last
           />
         </Card>
