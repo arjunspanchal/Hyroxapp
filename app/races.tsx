@@ -193,6 +193,24 @@ export default function RacesScreen() {
             );
           })}
 
+          {/* Race playbook CTA — visible if any race is upcoming */}
+          {allRaces.some((r) => daysUntil(r.date) >= 0) && (
+            <TouchableOpacity
+              style={styles.playbookCta}
+              onPress={() => router.push('/race-playbook')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="book-outline" size={20} color={Colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.playbookCtaTitle}>Race playbook</Text>
+                <Text style={styles.playbookCtaText}>
+                  Race-week taper, race-day morning, pacing prediction, recovery.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+            </TouchableOpacity>
+          )}
+
           <View style={styles.helperCard}>
             <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} />
             <Text style={styles.helperText}>
@@ -292,4 +310,18 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   helperText: { color: Colors.textSecondary, fontSize: FontSize.caption, lineHeight: 18, flex: 1 },
+
+  playbookCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginTop: Spacing.sm,
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.primary,
+  },
+  playbookCtaTitle: { color: Colors.text, fontSize: FontSize.body, fontWeight: FontWeight.bold },
+  playbookCtaText: { color: Colors.textSecondary, fontSize: FontSize.caption, marginTop: 2, lineHeight: 16 },
 });
