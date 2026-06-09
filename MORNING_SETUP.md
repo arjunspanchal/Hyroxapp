@@ -159,7 +159,34 @@ See `SESSIONS.md` for the per-PR log. Last entries:
 - **PR 9** (012/013/014/015) — PR Library backend + auto-detect
 - **PR 10** — PR Library UI (Activities tab + Add modal + history + sparklines + Today pill)
 - **PR 11** — Race countdown card, Runna mode, Settings TRAINING/RUN TRACKING sections, celebration haptics + Share, ARCUS brand sweep, About screen
-- **PR 12** (in progress) — multi-race support, race day playbook, pacing calculator, aesthetic revamp
+- **PR 12** — Profile cleanup (no more fake tiers), Fitness Baseline section, multi-race support (/races + /race-form), Race Day Playbook (/race-playbook) with pacing prediction calculator, pull-to-refresh on main tabs, login screen scroll fix, empty-state copy refresh
+
+## New things to test in PR 12
+
+### Multi-race calendar
+1. From Today tap race countdown card → opens `/races`.
+2. Tap + in top right → opens `/race-form` modal.
+3. Fill in name (e.g. "HYROX London 2026"), date, optional city, division.
+4. Save → races list shows both your primary race + the new upcoming one.
+5. Tap edit on an upcoming race → form pre-fills, change date, save.
+6. Tap remove on an upcoming race → confirm → it's gone.
+
+### Race Day Playbook
+1. From `/races` screen → tap "Race playbook" CTA (visible when any race is upcoming).
+2. Tab through: Taper / Race day / Pacing / Recovery.
+3. **Pacing tab is the killer feature** — if you have a 5km PR, you get a predicted finish time + per-segment breakdown.
+4. Without a 5km PR, the Pacing tab shows a CTA to add one.
+5. Per-station segments show your time if you have the PR (lime), or an estimated default (italic).
+
+### Profile
+1. Open Profile tab — top-bar gear icon (was a fake gift) opens Settings.
+2. No more Tier card.
+3. FITNESS BASELINE section shows your onboarding data: 500m row, wall balls, plank hold.
+4. MY TRAINING section has real rows: Personal Records, Plan, Connected Apps (Coming soon).
+5. Send Feedback now opens mail.
+
+### Pull-to-refresh
+- Today / Activities / Plan tabs all support pull-down to refresh.
 
 ## Apple Dev / TestFlight
 
