@@ -132,7 +132,7 @@ export default function LoginScreen() {
         {step === 'email' && (
           <View>
             <View style={styles.header}>
-              <Text style={styles.brand}>HYROX</Text>
+              <Text style={styles.brand}>ARCUS</Text>
               <Text style={styles.title}>WELCOME{'\n'}BACK</Text>
               <View style={styles.titleAccent} />
               <Text style={styles.subtitle}>
@@ -175,7 +175,7 @@ export default function LoginScreen() {
         {step === 'otp' && (
           <View>
             <View style={styles.header}>
-              <Text style={styles.brand}>HYROX</Text>
+              <Text style={styles.brand}>ARCUS</Text>
               <Text style={styles.title}>CHECK{'\n'}YOUR EMAIL</Text>
               <View style={styles.titleAccent} />
               <Text style={styles.subtitle}>

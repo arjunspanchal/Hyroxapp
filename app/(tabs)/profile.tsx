@@ -50,7 +50,7 @@ export default function ProfileScreen() {
         {/* Top bar */}
         <View style={styles.topBar}>
           <View style={{ width: 40 }} />
-          <Text style={styles.topBrand}>HYROX</Text>
+          <Text style={styles.topBrand}>ARCUS</Text>
           <TouchableOpacity
             onPress={() => notImplemented('Rewards')}
             style={styles.giftButton}
@@ -217,7 +217,7 @@ export default function ProfileScreen() {
           <Text style={styles.signOutText}>SIGN OUT</Text>
         </TouchableOpacity>
 
-        <Text style={styles.footerBrand}>HYROX</Text>
+        <Text style={styles.footerBrand}>ARCUS</Text>
       </ScrollView>
     </SafeAreaView>
   );
