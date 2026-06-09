@@ -11,6 +11,8 @@ export interface Profile {
 
   experience_level: 'beginner' | 'intermediate' | 'competitive' | null;
   days_per_week: number | null;
+  training_day_indices: number[] | null;
+  session_duration_min: number | null;
 
   // Most recent 5km_run PR (by achieved_on desc). NOT a profile column —
   // derived in useProfile from pr_records. Pace annotation reads this
