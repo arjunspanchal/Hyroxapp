@@ -35,6 +35,7 @@ import {
 import type { Exercise, ExerciseLog } from '../src/types';
 import { annotateWorkout } from '../src/lib/annotations/annotateWorkout';
 import { useUnits } from '../src/hooks/useUnits';
+import { useUserPreferences } from '../src/hooks/useUserPreferences';
 import { formatDistance, type UnitsPreference } from '../src/lib/units';
 
 // ───────── helpers ─────────
@@ -44,6 +45,20 @@ function formatSeconds(s: number): string {
   const m = Math.floor(s / 60);
   const r = Math.floor(s % 60);
   return `${m}:${r.toString().padStart(2, '0')}`;
+}
+
+/** Parse Runna-mode duration input. Accepts "MM:SS" or just minutes. */
+function parseRunnaDuration(input: string): number | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes(':')) {
+    const [m, s] = trimmed.split(':').map((p) => parseInt(p.trim(), 10));
+    if (!Number.isFinite(m) || !Number.isFinite(s)) return null;
+    return m * 60 + s;
+  }
+  const m = parseInt(trimmed, 10);
+  if (!Number.isFinite(m)) return null;
+  return m * 60;
 }
 
 function parseMinSec(input: string): number | null {
@@ -97,12 +112,16 @@ export default function WorkoutSessionScreen() {
 
   const { profile } = useProfile();
   const { units } = useUnits();
+  const { prefs } = useUserPreferences();
   const annotatedWorkout = useMemo(
     () => (workout ? annotateWorkout(workout, profile, units) : null),
     [workout?.id, profile?.user_id, profile?.updated_at, units, workout]
   );
 
   const startedAtRef = useRef<number>(Date.now());
+  // Runna-mode local state. Only used when prefs.uses_runna AND workout.type='run'.
+  const [runnaDuration, setRunnaDuration] = useState<string>('');
+  const [runnaNotes, setRunnaNotes] = useState<string>('');
   // PR detection moved server-side: see /api/workouts/:id/complete which
   // returns new_prs in the response. workout-summary owns the celebration.
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -300,6 +319,113 @@ export default function WorkoutSessionScreen() {
           <Text style={styles.errorText}>{error || 'Workout not found'}</Text>
           <Button title="Back" onPress={() => router.back()} variant="ghost" />
         </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ── Runna mode early-return ────────────────────────────────────────────
+  // When the user has opted into managing runs externally (Runna /
+  // Strava / Garmin) AND today's workout is a pure run, we skip the
+  // per-exercise log-as-you-go UI. They handle pacing + intervals in
+  // their run app; here they just confirm the run happened so the
+  // Hyrox plan progression stays accurate.
+  if (prefs.uses_runna && annotatedWorkout.type === 'run') {
+    const trackerName =
+      prefs.external_run_tracker === 'strava'
+        ? 'Strava'
+        : prefs.external_run_tracker === 'garmin'
+          ? 'Garmin'
+          : prefs.external_run_tracker === 'other'
+            ? 'your run app'
+            : 'Runna';
+    const handleRunnaComplete = () => {
+      const durationSeconds = parseRunnaDuration(runnaDuration);
+      const elapsed = Math.round((Date.now() - startedAtRef.current) / 1000);
+      router.replace({
+        pathname: '/workout-summary',
+        params: {
+          workoutId: workout!.id,
+          title: workout!.title,
+          exerciseCount: '0',
+          durationSeconds: String(durationSeconds ?? elapsed),
+          exerciseLogIds: JSON.stringify([]),
+        },
+      });
+    };
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <View style={styles.topBar}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.topIcon} hitSlop={12}>
+            <Ionicons name="close" size={24} color={Colors.text} />
+          </TouchableOpacity>
+          <View style={styles.topCenter}>
+            <Text style={styles.topTitle} numberOfLines={1}>
+              {annotatedWorkout.title}
+            </Text>
+            <Text style={styles.topProgress}>via {trackerName}</Text>
+          </View>
+          <View style={styles.topIcon} />
+        </View>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+          <ScrollView contentContainerStyle={runnaStyles.scroll} keyboardShouldPersistTaps="handled">
+            <View style={runnaStyles.hero}>
+              <View style={runnaStyles.heroIconWrap}>
+                <Ionicons name="walk" size={32} color={Colors.primary} />
+              </View>
+              <Text style={runnaStyles.heroTitle}>Track this run in {trackerName}</Text>
+              <Text style={runnaStyles.heroSub}>
+                Run the prescribed workout in your run app. When you finish, come back here and mark it done so your Hyrox plan progression stays accurate.
+              </Text>
+            </View>
+
+            {/* Today's run summary — pulled from the plan's exercises */}
+            <View style={runnaStyles.summaryCard}>
+              <Text style={runnaStyles.summaryLabel}>Today's prescription</Text>
+              {annotatedWorkout.exercises.map((ex, i) => (
+                <View key={ex.id} style={runnaStyles.summaryRow}>
+                  <Text style={runnaStyles.summaryRowIdx}>{i + 1}.</Text>
+                  <Text style={runnaStyles.summaryRowText}>
+                    {ex.name}
+                    {ex.distance_meters ? ` · ${formatDistance(ex.distance_meters, units)}` : ''}
+                    {ex.sets && ex.sets > 1 ? ` × ${ex.sets}` : ''}
+                    {ex.duration_seconds ? ` · ${Math.round(ex.duration_seconds / 60)} min` : ''}
+                  </Text>
+                </View>
+              ))}
+              {annotatedWorkout.exercises.length === 0 && (
+                <Text style={runnaStyles.summaryEmpty}>(No prescription details available)</Text>
+              )}
+            </View>
+
+            <View style={runnaStyles.section}>
+              <Text style={runnaStyles.label}>Total run time (optional)</Text>
+              <TextInput
+                style={runnaStyles.input}
+                value={runnaDuration}
+                onChangeText={setRunnaDuration}
+                placeholder="mm:ss (e.g. 32:00)"
+                placeholderTextColor={Colors.textMuted}
+                keyboardType="numbers-and-punctuation"
+              />
+            </View>
+
+            <View style={runnaStyles.section}>
+              <Text style={runnaStyles.label}>Notes (optional)</Text>
+              <TextInput
+                style={[runnaStyles.input, runnaStyles.notes]}
+                value={runnaNotes}
+                onChangeText={setRunnaNotes}
+                placeholder="How did it feel?"
+                placeholderTextColor={Colors.textMuted}
+                multiline
+              />
+            </View>
+          </ScrollView>
+          <View style={runnaStyles.footer}>
+            <Button title="Mark run complete" onPress={handleRunnaComplete} size="lg" style={{ width: '100%' }} />
+          </View>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     );
   }
@@ -844,4 +970,99 @@ const styles = StyleSheet.create({
     marginVertical: Spacing.xxl,
   },
   timerButtons: { width: '100%', maxWidth: 320 },
+});
+
+const runnaStyles = StyleSheet.create({
+  scroll: {
+    padding: Spacing.md,
+    paddingBottom: Spacing.xxl,
+  },
+  hero: {
+    alignItems: 'center',
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm,
+  },
+  heroIconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitle: {
+    color: Colors.text,
+    fontSize: FontSize.heading,
+    fontWeight: FontWeight.bold,
+    textAlign: 'center',
+    letterSpacing: -0.2,
+  },
+  heroSub: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.body,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  summaryCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+    gap: Spacing.xs,
+  },
+  summaryLabel: {
+    color: Colors.primary,
+    fontSize: 10,
+    fontWeight: FontWeight.extrabold,
+    letterSpacing: 1.5,
+    marginBottom: Spacing.xs,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
+  summaryRowIdx: {
+    color: Colors.textMuted,
+    fontSize: FontSize.body,
+    width: 18,
+  },
+  summaryRowText: {
+    color: Colors.text,
+    fontSize: FontSize.body,
+    flex: 1,
+  },
+  summaryEmpty: {
+    color: Colors.textMuted,
+    fontSize: FontSize.caption,
+    fontStyle: 'italic',
+  },
+  section: {
+    marginBottom: Spacing.md,
+  },
+  label: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.bold,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+    marginBottom: Spacing.xs + 2,
+  },
+  input: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    paddingVertical: Spacing.sm + 4,
+    paddingHorizontal: Spacing.md,
+    color: Colors.text,
+    fontSize: FontSize.bodyLarge,
+  },
+  notes: { minHeight: 80, textAlignVertical: 'top' },
+  footer: {
+    padding: Spacing.md,
+    paddingTop: Spacing.sm,
+    backgroundColor: Colors.background,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
 });
