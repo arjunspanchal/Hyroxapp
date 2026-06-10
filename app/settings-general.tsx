@@ -8,16 +8,40 @@ import {
   TouchableOpacity,
   Switch,
   Modal,
+  Linking,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Card } from '../src/components/Card';
+import { Button } from '../src/components/Button';
 import { Colors, Spacing, FontSize, FontWeight, BorderRadius } from '../src/lib/constants';
 import { useUnits } from '../src/hooks/useUnits';
 import { useUserPreferences } from '../src/hooks/useUserPreferences';
 import { useProfile } from '../src/hooks/useProfile';
 import type { UnitsPreference } from '../src/lib/units';
+import {
+  ensureNotificationPermission,
+  scheduleDailyReminder,
+  cancelDailyReminder,
+} from '../src/lib/notifications';
+
+const PRIVACY_URL = 'https://arcustraining.app/privacy';
+
+type ThemeMode = 'dark' | 'light' | 'system';
+const THEME_OPTIONS: Array<{ key: ThemeMode; label: string; hint?: string }> = [
+  { key: 'dark', label: 'Dark', hint: 'Default' },
+  { key: 'system', label: 'Match system', hint: 'Follow iOS / Android' },
+  { key: 'light', label: 'Light', hint: 'Preview — limited screens' },
+];
+
+function formatTime(hour: number, minute: number): string {
+  const h12 = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
+  const ampm = hour < 12 ? 'AM' : 'PM';
+  return `${h12}:${minute.toString().padStart(2, '0')} ${ampm}`;
+}
 
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const DAY_FULL = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -34,9 +58,93 @@ export default function SettingsGeneralScreen() {
   const { prefs, update: updatePrefs } = useUserPreferences();
   const { profile } = useProfile();
   const [trackerPickerVisible, setTrackerPickerVisible] = useState(false);
+  const [themePickerVisible, setThemePickerVisible] = useState(false);
+  const [timePickerVisible, setTimePickerVisible] = useState(false);
 
   const notImplemented = (feature: string) =>
     Alert.alert(feature, 'Coming soon.');
+
+  // ── Live preference values + defaults ─────────────────────────────────
+  const hapticsOn = prefs.haptics_enabled !== false;
+  const notifyOn = !!prefs.notifications_enabled;
+  const notifyHour = prefs.notification_hour ?? 7;
+  const notifyMinute = prefs.notification_minute ?? 0;
+  const themeMode = prefs.theme_mode ?? 'dark';
+  const themeLabel = THEME_OPTIONS.find((o) => o.key === themeMode)?.label ?? 'Dark';
+
+  // ── Handlers ─────────────────────────────────────────────────────────
+
+  const handleHapticsToggle = async (next: boolean) => {
+    try {
+      await updatePrefs({ haptics_enabled: next });
+    } catch (e: any) {
+      Alert.alert('Could not save', e?.message ?? 'Try again.');
+    }
+  };
+
+  const handleThemeSelect = async (mode: ThemeMode) => {
+    setThemePickerVisible(false);
+    try {
+      await updatePrefs({ theme_mode: mode });
+      if (mode === 'light') {
+        Alert.alert(
+          'Light mode preview',
+          'Saved. Light mode currently affects the status bar only — full screen-by-screen light styling lands in v1.1. Your preference is remembered.'
+        );
+      }
+    } catch (e: any) {
+      Alert.alert('Could not save', e?.message ?? 'Try again.');
+    }
+  };
+
+  const handleNotificationsToggle = async (next: boolean) => {
+    if (next) {
+      const granted = await ensureNotificationPermission();
+      if (!granted) {
+        Alert.alert(
+          'Notifications blocked',
+          'Enable notifications for Arcus in your phone Settings to receive workout reminders.'
+        );
+        return;
+      }
+      try {
+        await scheduleDailyReminder(notifyHour, notifyMinute);
+        await updatePrefs({ notifications_enabled: true });
+      } catch (e: any) {
+        Alert.alert('Could not schedule', e?.message ?? 'Try again.');
+      }
+    } else {
+      try {
+        await cancelDailyReminder();
+        await updatePrefs({ notifications_enabled: false });
+      } catch (e: any) {
+        Alert.alert('Could not cancel', e?.message ?? 'Try again.');
+      }
+    }
+  };
+
+  const handleTimeChange = async (_e: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setTimePickerVisible(false);
+    if (!selected) return;
+    const h = selected.getHours();
+    const m = selected.getMinutes();
+    try {
+      await updatePrefs({ notification_hour: h, notification_minute: m });
+      if (notifyOn) {
+        await scheduleDailyReminder(h, m);
+      }
+    } catch (e: any) {
+      Alert.alert('Could not save', e?.message ?? 'Try again.');
+    }
+  };
+
+  const handlePrivacy = async () => {
+    try {
+      await Linking.openURL(PRIVACY_URL);
+    } catch {
+      Alert.alert('Could not open', PRIVACY_URL);
+    }
+  };
 
   const handleRunnaToggle = async (next: boolean) => {
     try {
@@ -167,10 +275,67 @@ export default function SettingsGeneralScreen() {
           )}
         </Card>
 
-        {/* PERSONALIZATION (live only) */}
+        {/* PERSONALIZATION */}
         <Text style={styles.sectionTitle}>PERSONALIZATION</Text>
         <Card>
           <UnitsRow value={units} onChange={setUnits} />
+          <Row
+            icon="contrast-outline"
+            label="Theme"
+            hint={themeLabel}
+            onPress={() => setThemePickerVisible(true)}
+          />
+          <View style={[styles.row, styles.rowBorder]}>
+            <View style={styles.iconWrap}>
+              <Ionicons name="pulse-outline" size={20} color={Colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>Haptics</Text>
+              <Text style={styles.rowSub}>Subtle taps for PRs, workout completion.</Text>
+            </View>
+            <Switch
+              value={hapticsOn}
+              onValueChange={handleHapticsToggle}
+              trackColor={{ false: Colors.surfaceLight, true: Colors.primaryDark }}
+              thumbColor={hapticsOn ? Colors.primary : Colors.textMuted}
+            />
+          </View>
+          <Row
+            icon="document-text-outline"
+            label="Privacy policy"
+            hint="arcustraining.app/privacy"
+            onPress={handlePrivacy}
+            last
+          />
+        </Card>
+
+        {/* NOTIFICATIONS — local-only daily reminder. No APNS / Apple Dev required. */}
+        <Text style={styles.sectionTitle}>NOTIFICATIONS</Text>
+        <Card>
+          <View style={[styles.row, notifyOn && styles.rowBorder]}>
+            <View style={styles.iconWrap}>
+              <Ionicons name="notifications-outline" size={20} color={Colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>Daily workout reminder</Text>
+              <Text style={styles.rowSub}>On-device reminder. No login or push setup needed.</Text>
+            </View>
+            <Switch
+              value={notifyOn}
+              onValueChange={handleNotificationsToggle}
+              trackColor={{ false: Colors.surfaceLight, true: Colors.primaryDark }}
+              thumbColor={notifyOn ? Colors.primary : Colors.textMuted}
+            />
+          </View>
+          {notifyOn && (
+            <Row
+              icon="time-outline"
+              label="Reminder time"
+              hint={formatTime(notifyHour, notifyMinute)}
+              onPress={() => setTimePickerVisible(true)}
+              last
+            />
+          )}
         </Card>
 
         {/* Profile shortcut */}
@@ -185,9 +350,8 @@ export default function SettingsGeneralScreen() {
           />
         </Card>
 
-        {/* COMING IN V1.1 — grouped preview of features in the pipeline.
-            Visually muted, clearly labeled. All tap → polite "Coming
-            soon" alert. */}
+        {/* COMING IN V1.1 — items that genuinely need things we don't
+            have yet (translations, wearable integration). */}
         <Text style={[styles.sectionTitle, styles.previewSectionTitle]}>COMING IN V1.1</Text>
         <View style={styles.previewWrap}>
           <Card>
@@ -198,34 +362,10 @@ export default function SettingsGeneralScreen() {
               onPress={() => notImplemented('Language')}
             />
             <Row
-              icon="contrast-outline"
-              label="Theme"
-              hint="Dark only for now"
-              onPress={() => notImplemented('Theme')}
-            />
-            <Row
-              icon="pulse-outline"
-              label="Haptics"
-              hint="On by default"
-              onPress={() => notImplemented('Haptics')}
-            />
-            <Row
               icon="heart-outline"
               label="Heart rate zones"
               hint="Wearable integration"
               onPress={() => notImplemented('Heart rate zones')}
-            />
-            <Row
-              icon="notifications-outline"
-              label="Notifications"
-              hint="Push reminders"
-              onPress={() => notImplemented('Notifications')}
-            />
-            <Row
-              icon="document-text-outline"
-              label="Privacy"
-              hint="Granular data controls"
-              onPress={() => notImplemented('Privacy')}
               last
             />
           </Card>
@@ -269,6 +409,86 @@ export default function SettingsGeneralScreen() {
           </View>
         </TouchableOpacity>
       </Modal>
+
+      {/* Theme picker modal */}
+      <Modal
+        visible={themePickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setThemePickerVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalBackdrop}
+          activeOpacity={1}
+          onPress={() => setThemePickerVisible(false)}
+        >
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>Theme</Text>
+            {THEME_OPTIONS.map((opt) => (
+              <TouchableOpacity
+                key={opt.key}
+                style={styles.modalOption}
+                onPress={() => handleThemeSelect(opt.key)}
+                activeOpacity={0.85}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[
+                    styles.modalOptionText,
+                    themeMode === opt.key && styles.modalOptionTextActive,
+                  ]}>
+                    {opt.label}
+                  </Text>
+                  {opt.hint && <Text style={styles.modalOptionHint}>{opt.hint}</Text>}
+                </View>
+                {themeMode === opt.key && (
+                  <Ionicons name="checkmark" size={20} color={Colors.primary} />
+                )}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* iOS modal time picker */}
+      {Platform.OS === 'ios' && timePickerVisible && (
+        <Modal transparent animationType="fade" onRequestClose={() => setTimePickerVisible(false)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <Text style={styles.modalTitle}>Reminder time</Text>
+              <DateTimePicker
+                value={(() => {
+                  const d = new Date();
+                  d.setHours(notifyHour, notifyMinute, 0, 0);
+                  return d;
+                })()}
+                mode="time"
+                display="spinner"
+                textColor={Colors.text}
+                themeVariant="dark"
+                onChange={handleTimeChange}
+              />
+              <Button
+                title="Done"
+                onPress={() => setTimePickerVisible(false)}
+                size="md"
+                style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm, marginBottom: Spacing.md }}
+              />
+            </View>
+          </View>
+        </Modal>
+      )}
+      {Platform.OS === 'android' && timePickerVisible && (
+        <DateTimePicker
+          value={(() => {
+            const d = new Date();
+            d.setHours(notifyHour, notifyMinute, 0, 0);
+            return d;
+          })()}
+          mode="time"
+          display="default"
+          onChange={handleTimeChange}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -511,6 +731,11 @@ const styles = StyleSheet.create({
   modalOptionTextActive: {
     color: Colors.primary,
     fontWeight: FontWeight.bold,
+  },
+  modalOptionHint: {
+    color: Colors.textMuted,
+    fontSize: FontSize.caption,
+    marginTop: 2,
   },
 
   previewSectionTitle: {

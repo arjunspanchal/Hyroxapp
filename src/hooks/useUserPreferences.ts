@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { setHapticsEnabled } from '../lib/haptics';
 
 /**
  * Lightweight key/value preferences stored on auth.users.user_metadata.
@@ -42,6 +43,13 @@ export interface UserPreferences {
   external_run_tracker?: 'runna' | 'strava' | 'garmin' | 'other' | null;
   has_seen_pr_library?: boolean;
   upcoming_races?: UpcomingRace[];
+
+  // v1.1 additions — feature toggles + scheduling
+  haptics_enabled?: boolean;                              // default true
+  theme_mode?: 'dark' | 'light' | 'system';               // default dark (only dark is fully styled in v1)
+  notifications_enabled?: boolean;                         // default false (opt-in)
+  notification_hour?: number;                              // 0-23, default 7 (7:00 AM)
+  notification_minute?: number;                            // 0-59, default 0
 }
 
 export function useUserPreferences() {
@@ -74,7 +82,32 @@ export function useUserPreferences() {
       has_seen_pr_library:
         typeof meta.has_seen_pr_library === 'boolean' ? meta.has_seen_pr_library : undefined,
       upcoming_races: races,
+      haptics_enabled:
+        typeof meta.haptics_enabled === 'boolean' ? meta.haptics_enabled : undefined,
+      theme_mode:
+        meta.theme_mode === 'dark' || meta.theme_mode === 'light' || meta.theme_mode === 'system'
+          ? meta.theme_mode
+          : undefined,
+      notifications_enabled:
+        typeof meta.notifications_enabled === 'boolean' ? meta.notifications_enabled : undefined,
+      notification_hour:
+        typeof meta.notification_hour === 'number' &&
+        meta.notification_hour >= 0 &&
+        meta.notification_hour <= 23
+          ? meta.notification_hour
+          : undefined,
+      notification_minute:
+        typeof meta.notification_minute === 'number' &&
+        meta.notification_minute >= 0 &&
+        meta.notification_minute <= 59
+          ? meta.notification_minute
+          : undefined,
     });
+
+    // Push toggleable preferences into module-level state so utilities
+    // (non-React contexts) can honor them. Default haptics to ON.
+    setHapticsEnabled(meta.haptics_enabled !== false);
+
     setLoading(false);
   }, [user]);
 

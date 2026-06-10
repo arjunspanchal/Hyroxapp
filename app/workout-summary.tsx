@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { hapticSuccess, hapticImpact } from '../src/lib/haptics';
 import { Button } from '../src/components/Button';
 import { api } from '../src/lib/api';
 import {
@@ -112,17 +112,16 @@ export default function WorkoutSummaryScreen() {
       );
       const detected = response.new_prs ?? [];
       if (detected.length > 0) {
-        // Haptic punctuation for the celebration moment. Notification
-        // Success is a "ta-DA" pattern; falls back silently on devices
-        // without a Taptic engine.
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        // Haptic punctuation for the celebration moment. Wrapper
+        // respects the user's haptics_enabled preference.
+        hapticSuccess();
         setNewPrs(detected);
         setPhase('celebrating');
         setSaving(false);
         return;
       }
       // Workout done but no new PRs — softer haptic.
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      hapticImpact('medium');
       router.replace('/(tabs)/today');
     } catch (err: any) {
       Alert.alert('Could not save', err.message || 'Something went wrong.');

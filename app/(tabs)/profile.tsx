@@ -203,9 +203,10 @@ export default function ProfileScreen() {
           />
         </Card>
 
-        {/* COMING IN V1.1 — grouped preview of in-pipeline features.
-            Visually muted so it reads as intentional roadmap, not
-            half-finished work. */}
+        {/* COMING IN V1.1 — items that genuinely need things we don't
+            have yet (Apple Dev account for HealthKit, written FAQ
+            content for Help Centre). Notifications + Privacy moved
+            to Settings → General once they shipped as real features. */}
         <Text style={[styles.sectionTitle, styles.previewSectionTitle]}>COMING IN V1.1</Text>
         <View style={styles.previewWrap}>
           <Card>
@@ -214,18 +215,6 @@ export default function ProfileScreen() {
               label="Connected Apps & Devices"
               hint="Apple Health · Strava · Runna"
               onPress={() => notImplemented('Connected Apps & Devices — Apple Health, Strava, Runna coming in v1.1')}
-            />
-            <MenuRow
-              icon="notifications-outline"
-              label="Notifications"
-              hint="Push reminders"
-              onPress={() => notImplemented('Notifications')}
-            />
-            <MenuRow
-              icon="lock-closed-outline"
-              label="Privacy controls"
-              hint="Granular data sharing"
-              onPress={() => notImplemented('Privacy')}
             />
             <MenuRow
               icon="help-circle-outline"
