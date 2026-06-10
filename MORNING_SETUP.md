@@ -161,6 +161,7 @@ See `SESSIONS.md` for the per-PR log. Last entries:
 - **PR 11** — Race countdown card, Runna mode, Settings TRAINING/RUN TRACKING sections, celebration haptics + Share, ARCUS brand sweep, About screen
 - **PR 12** — Profile cleanup (no more fake tiers), Fitness Baseline section, multi-race support (/races + /race-form), Race Day Playbook (/race-playbook) with pacing prediction calculator, pull-to-refresh on main tabs, login screen scroll fix, empty-state copy refresh
 - **PR 13** — **Trainer-manages-clients feature** (migration 016 applied to dev) + cross-platform audit. Opens gym/coach onboarding path. iOS + Android both verified clean.
+- **PR 14** — Migration 005 finally applied to dev (was missing — caused trainer dashboard to 500 and silently dropped onboarding data). User's `current_week` corrected from stale 1 → 6. Real Settings features: Privacy policy link, Haptics toggle, Local Notifications with time picker, Theme picker (preference-only for v1, full styling later). Plan tab render-error fixed (hooks-order bug).
 
 ## New things to test in PR 12
 
@@ -225,6 +226,45 @@ This is the biggest new surface in PR 13. Test both sides.
 ### Cross-platform audit (PR 13)
 - Tab bar now sits flush with safe area on both iOS and Android (was iOS-tuned). Easiest visual check: open the app on iPhone with home indicator and on Android — bottom of the tab bar should be flush with the system bar, not floating above with empty space.
 - Both Metro bundles (iOS + Android) build clean.
+
+### Settings features now real (PR 14)
+
+Open Settings (Profile → MY PREFERENCES → General).
+
+#### Theme picker
+1. PERSONALIZATION → Theme → opens picker with Dark / Match system / Light (Preview).
+2. Tap Light → see honest alert: preference saved, full styling in v1.1.
+3. Tap Dark → preference saved silently.
+
+#### Haptics toggle
+1. PERSONALIZATION → Haptics switch.
+2. Toggle off, complete a workout that hits a PR → should NOT vibrate.
+3. Toggle on, repeat → should vibrate (Success notification haptic).
+
+#### Local Notifications
+1. NOTIFICATIONS section → "Daily workout reminder" toggle.
+2. Toggle on → iOS will prompt for notification permission. Allow.
+3. "Reminder time" row appears with default 7:00 AM. Tap to change.
+4. iOS opens spinner picker, Android default time picker.
+5. To verify it actually fires, set the time to ~2 minutes from now. Lock your phone. At the scheduled time, banner notification appears.
+6. Toggle off → reminder cancels.
+
+#### Privacy policy
+1. PERSONALIZATION → "Privacy policy" row.
+2. Opens the privacy URL in Safari/Chrome via the system handler.
+
+### What's now FIXED on your main account (PR 14)
+- Plan tab — was throwing "Rendered more hooks than previous render". Now works.
+- Trainer dashboard — was 500ing on the missing `division` column. Now works.
+- Your stored `current_week` was 1 — now 6 (matches the math).
+- Onboarding for new signups — was silently dropping 11 fields. Now actually saves them.
+
+### What to test on your existing arjunspanchal@icloud.com account
+1. **Plan tab** → should load without red screen, show your 12-week plan, Week 6 (build phase) highlighted.
+2. **Today tab** → race countdown card should show ~6w to race (race date July 26 is in your DB).
+3. **Profile → TRAINER MODE → Trainer dashboard** → should load (empty roster), not 500.
+4. **Profile → MY TRAINING → Coaches** → should load (empty list), not 500.
+5. **Settings → all the new toggles**.
 
 ## Apple Dev / TestFlight
 
