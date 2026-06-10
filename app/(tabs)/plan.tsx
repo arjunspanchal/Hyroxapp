@@ -36,6 +36,14 @@ export default function PlanScreen() {
     workout: PlanWorkoutSummary;
   } | null>(null);
 
+  // Pull-to-refresh. MUST live above early-return branches so React
+  // sees the same hook order on every render (rules-of-hooks).
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try { await refreshPlan(); } finally { setRefreshing(false); }
+  }, [refreshPlan]);
+
   // Auto-expand the current week once data is loaded
   useEffect(() => {
     if (currentWeek && expandedWeeks.size === 0) {
@@ -114,12 +122,6 @@ export default function PlanScreen() {
       </SafeAreaView>
     );
   }
-
-  const [refreshing, setRefreshing] = useState(false);
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try { await refreshPlan(); } finally { setRefreshing(false); }
-  }, [refreshPlan]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
