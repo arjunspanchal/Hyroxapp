@@ -147,12 +147,6 @@ export default function ProfileScreen() {
             label="Coaches"
             hint="Trainers who can see your progress"
             onPress={() => router.push('/coaches')}
-          />
-          <MenuRow
-            icon="apps-outline"
-            label="Connected Apps & Devices"
-            hint="Coming soon"
-            onPress={() => notImplemented('Connected Apps & Devices — Apple Health, Strava, Runna coming in v1.1')}
             last
           />
         </Card>
@@ -176,7 +170,7 @@ export default function ProfileScreen() {
           <MenuRow
             icon="settings-outline"
             label="General"
-            hint="Units, theme, language"
+            hint="Units"
             onPress={() => router.push('/settings-general')}
           />
           <MenuRow
@@ -184,29 +178,13 @@ export default function ProfileScreen() {
             label="Workouts"
             hint={`${daysPerWeek} days/wk`}
             onPress={() => router.push('/profile-edit')}
-          />
-          <MenuRow
-            icon="notifications-outline"
-            label="Notifications"
-            hint="On"
-            onPress={() => notImplemented('Notifications')}
-          />
-          <MenuRow
-            icon="lock-closed-outline"
-            label="Privacy"
-            onPress={() => notImplemented('Privacy')}
             last
           />
         </Card>
 
-        {/* SUPPORT */}
+        {/* SUPPORT (live) */}
         <Text style={styles.sectionTitle}>SUPPORT</Text>
         <Card>
-          <MenuRow
-            icon="help-circle-outline"
-            label="Help Centre"
-            onPress={() => notImplemented('Help Centre')}
-          />
           <MenuRow
             icon="chatbubble-ellipses-outline"
             label="Send Feedback"
@@ -224,6 +202,40 @@ export default function ProfileScreen() {
             last
           />
         </Card>
+
+        {/* COMING IN V1.1 — grouped preview of in-pipeline features.
+            Visually muted so it reads as intentional roadmap, not
+            half-finished work. */}
+        <Text style={[styles.sectionTitle, styles.previewSectionTitle]}>COMING IN V1.1</Text>
+        <View style={styles.previewWrap}>
+          <Card>
+            <MenuRow
+              icon="apps-outline"
+              label="Connected Apps & Devices"
+              hint="Apple Health · Strava · Runna"
+              onPress={() => notImplemented('Connected Apps & Devices — Apple Health, Strava, Runna coming in v1.1')}
+            />
+            <MenuRow
+              icon="notifications-outline"
+              label="Notifications"
+              hint="Push reminders"
+              onPress={() => notImplemented('Notifications')}
+            />
+            <MenuRow
+              icon="lock-closed-outline"
+              label="Privacy controls"
+              hint="Granular data sharing"
+              onPress={() => notImplemented('Privacy')}
+            />
+            <MenuRow
+              icon="help-circle-outline"
+              label="Help Centre"
+              hint="FAQ + guides"
+              onPress={() => notImplemented('Help Centre')}
+              last
+            />
+          </Card>
+        </View>
 
         {/* Sign out */}
         <TouchableOpacity
@@ -558,6 +570,13 @@ const styles = StyleSheet.create({
     fontSize: FontSize.body,
     fontWeight: FontWeight.extrabold,
     letterSpacing: 2,
+  },
+  previewSectionTitle: {
+    color: Colors.primary,
+    opacity: 0.7,
+  },
+  previewWrap: {
+    opacity: 0.55,
   },
   footerBrand: {
     color: Colors.textMuted,

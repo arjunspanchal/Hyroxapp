@@ -167,51 +167,10 @@ export default function SettingsGeneralScreen() {
           )}
         </Card>
 
-        {/* PERSONALIZATION */}
+        {/* PERSONALIZATION (live only) */}
         <Text style={styles.sectionTitle}>PERSONALIZATION</Text>
         <Card>
           <UnitsRow value={units} onChange={setUnits} />
-          <Row
-            icon="globe-outline"
-            label="Language"
-            hint="English"
-            onPress={() => notImplemented('Language')}
-          />
-          <Row
-            icon="contrast-outline"
-            label="Theme"
-            hint="Dark"
-            onPress={() => notImplemented('Theme')}
-          />
-          <Row
-            icon="pulse-outline"
-            label="Haptics"
-            hint="On"
-            onPress={() => notImplemented('Haptics')}
-          />
-          <Row
-            icon="heart-outline"
-            label="Heart rate zones"
-            onPress={() => notImplemented('Heart rate zones')}
-            last
-          />
-        </Card>
-
-        {/* ADMIN */}
-        <Text style={styles.sectionTitle}>ADMIN</Text>
-        <Card>
-          <Row
-            icon="notifications-outline"
-            label="Notifications"
-            hint="On"
-            onPress={() => notImplemented('Notifications')}
-          />
-          <Row
-            icon="document-text-outline"
-            label="Privacy"
-            onPress={() => notImplemented('Privacy')}
-            last
-          />
         </Card>
 
         {/* Profile shortcut */}
@@ -225,6 +184,52 @@ export default function SettingsGeneralScreen() {
             last
           />
         </Card>
+
+        {/* COMING IN V1.1 — grouped preview of features in the pipeline.
+            Visually muted, clearly labeled. All tap → polite "Coming
+            soon" alert. */}
+        <Text style={[styles.sectionTitle, styles.previewSectionTitle]}>COMING IN V1.1</Text>
+        <View style={styles.previewWrap}>
+          <Card>
+            <Row
+              icon="globe-outline"
+              label="Language"
+              hint="English only for now"
+              onPress={() => notImplemented('Language')}
+            />
+            <Row
+              icon="contrast-outline"
+              label="Theme"
+              hint="Dark only for now"
+              onPress={() => notImplemented('Theme')}
+            />
+            <Row
+              icon="pulse-outline"
+              label="Haptics"
+              hint="On by default"
+              onPress={() => notImplemented('Haptics')}
+            />
+            <Row
+              icon="heart-outline"
+              label="Heart rate zones"
+              hint="Wearable integration"
+              onPress={() => notImplemented('Heart rate zones')}
+            />
+            <Row
+              icon="notifications-outline"
+              label="Notifications"
+              hint="Push reminders"
+              onPress={() => notImplemented('Notifications')}
+            />
+            <Row
+              icon="document-text-outline"
+              label="Privacy"
+              hint="Granular data controls"
+              onPress={() => notImplemented('Privacy')}
+              last
+            />
+          </Card>
+        </View>
 
         <Text style={styles.footerBrand}>ARCUS</Text>
       </ScrollView>
@@ -508,6 +513,13 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.bold,
   },
 
+  previewSectionTitle: {
+    color: Colors.primary,
+    opacity: 0.7,
+  },
+  previewWrap: {
+    opacity: 0.55,
+  },
   footerBrand: {
     color: Colors.textMuted,
     fontSize: FontSize.caption,
