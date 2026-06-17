@@ -16,18 +16,28 @@
       "ios": {
         "simulator": false
       },
-      "channel": "preview"
+      "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://frpfgpdknrxxxvyojyev.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZycGZncGRrbnJ4eHh2eW9qeWV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwOTUyODIsImV4cCI6MjA5MTY3MTI4Mn0.V-YzBJxcu10MV6KSpjZkxEYZuDIMwk2aBGQgCb4TKIU",
+        "EXPO_PUBLIC_API_URL": "https://arcus-api-production-afd3.up.railway.app"
+      }
     },
     "production": {
       "distribution": "store",
       "channel": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://frpfgpdknrxxxvyojyev.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZycGZncGRrbnJ4eHh2eW9qeWV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwOTUyODIsImV4cCI6MjA5MTY3MTI4Mn0.V-YzBJxcu10MV6KSpjZkxEYZuDIMwk2aBGQgCb4TKIU",
+        "EXPO_PUBLIC_API_URL": "https://arcus-api-production-afd3.up.railway.app"
+      }
     }
   },
   "submit": {
     "production": {
       "ios": {
-        "ascAppId": "TO_BE_FILLED_AFTER_APP_STORE_CONNECT_SETUP"
+        "appleId": "arjunspanchal@icloud.com"
       }
     }
   }
