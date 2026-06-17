@@ -42,6 +42,18 @@
           "color": "#C7F73E"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "f31d16e5-9602-4c4a-86ac-307a112a9f68"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f31d16e5-9602-4c4a-86ac-307a112a9f68"
+    }
   }
 }
