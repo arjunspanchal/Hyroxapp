@@ -20,24 +20,18 @@ const CHANGELOG: Array<{
 }> = [
   {
     version: '1.0.0 (beta)',
-    date: '2026-06-08',
+    date: '2026-06-10',
     added: [
-      'PR Library — track running, station, and strength PRs',
-      'Auto-detected PRs from workout completions celebrate on summary',
-      'Race countdown card on Today with phase-aware copy',
-      'Runna mode — opt-in via Settings, swaps run-day UI to a Runna placeholder',
-      'Share button on PR celebration (social loop for screenshots)',
-      'Sparklines on PR rows when you have 2+ records',
-      'Activities tab restructured: Recent activity / Personal Records / Progress charts (coming)',
-    ],
-    changed: [
-      '5K pace target now sourced from your latest 5K PR (not the old profile field)',
-      'Workout-summary celebration uses haptic feedback on PRs',
-      'Settings: new TRAINING and RUN TRACKING sections',
-      'Brand: HYROX → ARCUS on user-facing surfaces',
-    ],
-    fixed: [
-      'Workout-complete endpoint now verifies ownership before marking done',
+      'Founder-authored 12-week Hyrox plan, anchored to your race date',
+      'Log workouts as you go — strength, stations, runs',
+      'PR Library — track running, station, and strength personal records',
+      'Auto-detected PRs celebrate the moment you finish a tagged workout',
+      'Race countdown + Race Day Playbook (taper, race-day, pacing, recovery)',
+      'Pacing predictor — estimates your finish time from your PRs',
+      'Multiple races — plan for the 3-4 Hyrox events you do each year',
+      'Runna mode — train your runs in Runna, log them here in one tap',
+      'Coaches — let a trainer follow your progress (or coach athletes yourself)',
+      'Daily workout reminders + haptics, both in Settings',
     ],
   },
 ];
