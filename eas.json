@@ -37,6 +37,7 @@
   "submit": {
     "production": {
       "ios": {
+        "ascAppId": "6781410144",
         "ascApiKeyPath": "/Users/arjunpanchal/Downloads/AuthKey_KQH96XY92X.p8",
         "ascApiKeyId": "KQH96XY92X",
         "ascApiKeyIssuerId": "7bc5c85b-11ed-4ef9-b5ba-81b1b0980b61"
