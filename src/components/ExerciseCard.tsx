@@ -28,13 +28,20 @@ interface ExerciseCardProps {
 export function ExerciseCard({ exercise, index, isActive, annotation }: ExerciseCardProps) {
   const { units } = useUnits();
   const details: string[] = [];
-  if (exercise.sets) details.push(`${exercise.sets} sets`);
-  if (exercise.reps) details.push(`${exercise.reps} reps`);
+  const sets = exercise.sets ?? 0;
+  if (exercise.distance_meters && !exercise.reps) {
+    // Distance work (run intervals, carries): "6 × 800m" for repeats,
+    // just "100m" for a single effort — never the wrong-sounding "1 sets".
+    const dist = formatDistance(exercise.distance_meters, units);
+    details.push(sets > 1 ? `${sets} × ${dist}` : dist);
+  } else {
+    if (sets > 1) details.push(`${sets} sets`);
+    if (exercise.reps) details.push(`${exercise.reps} reps`);
+    if (exercise.distance_meters) details.push(formatDistance(exercise.distance_meters, units));
+  }
   if (exercise.weight) details.push(exercise.weight);
   if (exercise.duration_seconds) details.push(formatDuration(exercise.duration_seconds));
-  if (exercise.distance_meters) details.push(formatDistance(exercise.distance_meters, units));
   if (exercise.rest_seconds) details.push(`${exercise.rest_seconds}s rest`);
-  if (annotation?.paceTarget) details.push(annotation.paceTarget.rangeText);
 
   return (
     <View style={[styles.container, isActive && styles.active]}>
@@ -54,6 +61,17 @@ export function ExerciseCard({ exercise, index, isActive, annotation }: Exercise
             </Text>
           ))}
         </Text>
+        {annotation?.paceTarget && (
+          <View style={styles.paceBlock}>
+            <Text style={styles.pacePill}>
+              {annotation.paceTarget.zoneLabel}
+              <Text style={styles.paceRange}>  ·  {annotation.paceTarget.rangeText}</Text>
+            </Text>
+            {annotation.paceTarget.repText && (
+              <Text style={styles.paceRep}>Per rep  {annotation.paceTarget.repText}</Text>
+            )}
+          </View>
+        )}
         {exercise.notes && (
           <Text style={styles.notes}>{exercise.notes}</Text>
         )}
@@ -139,6 +157,23 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     fontSize: FontSize.caption,
     marginTop: 2,
+  },
+  paceBlock: {
+    marginTop: 5,
+  },
+  pacePill: {
+    color: Colors.primary,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.bold,
+  },
+  paceRange: {
+    color: Colors.textSecondary,
+    fontWeight: FontWeight.medium,
+  },
+  paceRep: {
+    color: Colors.textMuted,
+    fontSize: FontSize.caption,
+    marginTop: 1,
   },
   swapPill: {
     color: Colors.recoveryYellow,

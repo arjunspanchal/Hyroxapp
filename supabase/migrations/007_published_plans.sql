@@ -105,7 +105,7 @@ values (
           "estimated_duration": 50,
           "exercises": [
             { "order": 0, "name": "Run", "sets": 4, "distance_meters": 400, "notes": "Round 1 of 4 below." },
-            { "order": 1, "name": "Wall Balls", "station": "Wall Balls", "sets": 4, "reps": 20, "weight": "6 kg / 9 kg" },
+            { "order": 1, "name": "Wall Balls", "station": "Wall Balls", "sets": 4, "reps": 20, "weight": "6 kg / 4 kg" },
             { "order": 2, "name": "Row", "station": "Rowing", "sets": 4, "distance_meters": 250 },
             { "order": 3, "name": "Rest between rounds", "sets": 4, "duration_seconds": 120 }
           ]
@@ -435,8 +435,8 @@ values (
           "exercises": [
             { "order": 0, "name": "Run 1km", "sets": 4, "distance_meters": 1000, "notes": "Continuous. Station follows each km." },
             { "order": 1, "name": "Ski Erg", "station": "Ski Erg", "sets": 1, "distance_meters": 1000, "notes": "After km 1." },
-            { "order": 2, "name": "Sled Push", "station": "Sled Push", "sets": 1, "distance_meters": 50, "notes": "After km 2." },
-            { "order": 3, "name": "Sled Pull", "station": "Sled Pull", "sets": 1, "distance_meters": 50, "notes": "After km 3." },
+            { "order": 2, "name": "Sled Push", "station": "Sled Push", "sets": 1, "distance_meters": 50, "weight": "152 kg / 102 kg", "notes": "After km 2." },
+            { "order": 3, "name": "Sled Pull", "station": "Sled Pull", "sets": 1, "distance_meters": 50, "weight": "103 kg / 78 kg", "notes": "After km 3." },
             { "order": 4, "name": "Burpee Broad Jumps", "station": "Burpee Broad Jumps", "sets": 1, "distance_meters": 80, "notes": "After km 4." }
           ]
         },
@@ -543,13 +543,13 @@ values (
           "exercises": [
             { "order": 0, "name": "Run 1km", "sets": 8, "distance_meters": 1000, "notes": "Continuous. Station follows each km." },
             { "order": 1, "name": "Ski Erg 1k", "station": "Ski Erg", "sets": 1, "distance_meters": 1000 },
-            { "order": 2, "name": "Sled Push 50m", "station": "Sled Push", "sets": 1, "distance_meters": 50 },
-            { "order": 3, "name": "Sled Pull 50m", "station": "Sled Pull", "sets": 1, "distance_meters": 50 },
+            { "order": 2, "name": "Sled Push 50m", "station": "Sled Push", "sets": 1, "distance_meters": 50, "weight": "152 kg / 102 kg" },
+            { "order": 3, "name": "Sled Pull 50m", "station": "Sled Pull", "sets": 1, "distance_meters": 50, "weight": "103 kg / 78 kg" },
             { "order": 4, "name": "Burpee Broad Jumps 80m", "station": "Burpee Broad Jumps", "sets": 1, "distance_meters": 80 },
             { "order": 5, "name": "Row 1k", "station": "Rowing", "sets": 1, "distance_meters": 1000 },
             { "order": 6, "name": "Farmers Carry 200m", "station": "Farmers Carry", "sets": 1, "distance_meters": 200 },
             { "order": 7, "name": "Sandbag Lunges 100m", "station": "Sandbag Lunges", "sets": 1, "distance_meters": 100 },
-            { "order": 8, "name": "Wall Balls 100", "station": "Wall Balls", "sets": 1, "reps": 100 }
+            { "order": 8, "name": "Wall Balls 100", "station": "Wall Balls", "sets": 1, "reps": 100, "weight": "6 kg / 4 kg" }
           ]
         },
         {
@@ -602,10 +602,10 @@ values (
           "estimated_duration": 55,
           "exercises": [
             { "order": 0, "name": "Run 1km", "sets": 4, "distance_meters": 1000 },
-            { "order": 1, "name": "Sled Push 50m", "station": "Sled Push", "sets": 1, "distance_meters": 50 },
+            { "order": 1, "name": "Sled Push 50m", "station": "Sled Push", "sets": 1, "distance_meters": 50, "weight": "152 kg / 102 kg" },
             { "order": 2, "name": "Burpee Broad Jumps 80m", "station": "Burpee Broad Jumps", "sets": 1, "distance_meters": 80 },
             { "order": 3, "name": "Row 1k", "station": "Rowing", "sets": 1, "distance_meters": 1000 },
-            { "order": 4, "name": "Wall Balls 100", "station": "Wall Balls", "sets": 1, "reps": 100 }
+            { "order": 4, "name": "Wall Balls 100", "station": "Wall Balls", "sets": 1, "reps": 100, "weight": "6 kg / 4 kg" }
           ]
         },
         {
@@ -658,13 +658,13 @@ values (
           "exercises": [
             { "order": 0, "name": "Run 1km", "sets": 8, "distance_meters": 1000, "notes": "Target race pace. Continuous." },
             { "order": 1, "name": "Ski Erg 1k", "station": "Ski Erg", "sets": 1, "distance_meters": 1000 },
-            { "order": 2, "name": "Sled Push 50m", "station": "Sled Push", "sets": 1, "distance_meters": 50 },
-            { "order": 3, "name": "Sled Pull 50m", "station": "Sled Pull", "sets": 1, "distance_meters": 50 },
+            { "order": 2, "name": "Sled Push 50m", "station": "Sled Push", "sets": 1, "distance_meters": 50, "weight": "152 kg / 102 kg" },
+            { "order": 3, "name": "Sled Pull 50m", "station": "Sled Pull", "sets": 1, "distance_meters": 50, "weight": "103 kg / 78 kg" },
             { "order": 4, "name": "Burpee Broad Jumps 80m", "station": "Burpee Broad Jumps", "sets": 1, "distance_meters": 80 },
             { "order": 5, "name": "Row 1k", "station": "Rowing", "sets": 1, "distance_meters": 1000 },
             { "order": 6, "name": "Farmers Carry 200m", "station": "Farmers Carry", "sets": 1, "distance_meters": 200 },
             { "order": 7, "name": "Sandbag Lunges 100m", "station": "Sandbag Lunges", "sets": 1, "distance_meters": 100 },
-            { "order": 8, "name": "Wall Balls 100", "station": "Wall Balls", "sets": 1, "reps": 100 }
+            { "order": 8, "name": "Wall Balls 100", "station": "Wall Balls", "sets": 1, "reps": 100, "weight": "6 kg / 4 kg" }
           ]
         },
         {

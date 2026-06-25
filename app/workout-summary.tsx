@@ -17,6 +17,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { hapticSuccess, hapticImpact } from '../src/lib/haptics';
 import { Button } from '../src/components/Button';
 import { api } from '../src/lib/api';
+import { useStrava } from '../src/hooks/useStrava';
+import { STRAVA_ENABLED } from '../src/lib/features';
 import {
   Colors,
   Spacing,
@@ -96,6 +98,31 @@ export default function WorkoutSummaryScreen() {
   // Continue button). Empty new_prs → straight to today.
   const [newPrs, setNewPrs] = useState<NewPR[]>([]);
   const [phase, setPhase] = useState<'input' | 'celebrating'>('input');
+
+  // Strava post-out. Only offered when connected. Posts a manual activity
+  // (Hyrox is indoor / no GPS) with a short summary in the description.
+  const strava = useStrava(STRAVA_ENABLED);
+  const [stravaState, setStravaState] = useState<'idle' | 'posting' | 'posted'>('idle');
+
+  const handlePostToStrava = async () => {
+    if (stravaState !== 'idle') return;
+    setStravaState('posting');
+    try {
+      await api.post('/api/strava/post-workout', {
+        name: `Arcus · ${title}`,
+        elapsed_seconds: durationSeconds || 0,
+        start_date_local: new Date().toISOString(),
+        description: `${title} — ${exerciseCount} exercises logged on Arcus.${
+          rpe ? ` RPE ${rpe}.` : ''
+        } #hyrox #arcus`,
+      });
+      hapticSuccess();
+      setStravaState('posted');
+    } catch (err: any) {
+      setStravaState('idle');
+      Alert.alert('Could not post to Strava', err.message || 'Please try again.');
+    }
+  };
 
   const handleFinish = async () => {
     if (!workoutId || saving) return;
@@ -278,6 +305,29 @@ export default function WorkoutSummaryScreen() {
       </KeyboardAvoidingView>
 
       <View style={styles.footer}>
+        {STRAVA_ENABLED && strava.status.connected && durationSeconds > 0 && (
+          <TouchableOpacity
+            onPress={handlePostToStrava}
+            disabled={stravaState !== 'idle'}
+            style={[styles.stravaPost, stravaState === 'posted' && styles.stravaPosted]}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name={stravaState === 'posted' ? 'checkmark-circle' : 'share-outline'}
+              size={18}
+              color={stravaState === 'posted' ? Colors.success : Colors.primary}
+            />
+            <Text
+              style={[styles.stravaPostText, stravaState === 'posted' && styles.stravaPostedText]}
+            >
+              {stravaState === 'posting'
+                ? 'Posting…'
+                : stravaState === 'posted'
+                ? 'Posted to Strava'
+                : 'Post to Strava'}
+            </Text>
+          </TouchableOpacity>
+        )}
         <Button
           title={phase === 'celebrating' ? 'Continue' : 'Save & finish'}
           onPress={phase === 'celebrating' ? handleContinue : handleFinish}
@@ -495,5 +545,27 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     paddingTop: Spacing.md,
     backgroundColor: Colors.background,
+  },
+  stravaPost: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.md,
+    marginBottom: Spacing.sm,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  stravaPosted: {
+    borderColor: Colors.success,
+  },
+  stravaPostText: {
+    color: Colors.primary,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.bold,
+  },
+  stravaPostedText: {
+    color: Colors.success,
   },
 });

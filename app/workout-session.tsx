@@ -13,6 +13,7 @@ import {
   Platform,
   Vibration,
   BackHandler,
+  PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -34,6 +35,8 @@ import {
 } from '../src/lib/constants';
 import type { Exercise, ExerciseLog } from '../src/types';
 import { annotateWorkout } from '../src/lib/annotations/annotateWorkout';
+import { substituteForStation } from '../src/lib/annotations/equipmentSwap';
+import { guideForExercise } from '../src/lib/exerciseGuides';
 import { useUnits } from '../src/hooks/useUnits';
 import { useUserPreferences } from '../src/hooks/useUserPreferences';
 import { formatDistance, type UnitsPreference } from '../src/lib/units';
@@ -76,10 +79,14 @@ function parseMinSec(input: string): number | null {
 }
 
 function getExerciseInputMode(ex: Exercise): 'strength' | 'cardio' | 'freeform' {
-  if (ex.station || (ex.distance_meters ?? 0) > 0 || (ex.duration_seconds ?? 0) > 0) {
-    return 'cardio';
-  }
-  if ((ex.sets ?? 0) > 0 && (ex.reps ?? 0) > 0) return 'strength';
+  // Reps-based work logs per-set reps/weight — wall balls, lifts, burpees,
+  // pull-ups. This MUST be checked before station, because stationed reps
+  // exercises (Wall Balls) were previously mis-routed to the Time/Distance
+  // cardio input.
+  if ((ex.reps ?? 0) > 0) return 'strength';
+  // Distance / time work uses the stopwatch + distance — runs, sleds,
+  // farmers carry, row, ski erg, and timed holds (plank).
+  if ((ex.distance_meters ?? 0) > 0 || (ex.duration_seconds ?? 0) > 0) return 'cardio';
   return 'freeform';
 }
 
@@ -88,6 +95,48 @@ function liveElapsedSeconds(card: CardState): number {
     return card.cardioElapsed + Math.floor((Date.now() - card.cardioStartedAt) / 1000);
   }
   return card.cardioElapsed;
+}
+
+// exercise_logs has only a `notes` column, so the per-exercise effort (RPE)
+// is folded into the note string: "RPE 7/10 · felt strong".
+function composeNote(card: CardState): string {
+  const parts: string[] = [];
+  if (card.rpe) parts.push(`RPE ${card.rpe}/10`);
+  if (card.notes.trim()) parts.push(card.notes.trim());
+  return parts.join(' · ');
+}
+
+// Effort (RPE 1–10) → human label, matching the summary screen's anchors.
+function effortLabel(n: number): string {
+  if (n <= 2) return 'Very easy';
+  if (n <= 4) return 'Easy';
+  if (n <= 6) return 'Moderate';
+  if (n <= 8) return 'Hard';
+  if (n === 9) return 'Very hard';
+  return 'Max effort';
+}
+function effortColor(n: number): string {
+  if (n <= 4) return Colors.success;
+  if (n <= 6) return Colors.recoveryYellow;
+  return Colors.error;
+}
+
+// Representative icon per movement — a lightweight visual identifier now, and
+// the anchor for the animated form demos we'll generate per exercise later.
+function iconForExercise(ex: Exercise): keyof typeof Ionicons.glyphMap {
+  const s = (ex.station || '').toLowerCase();
+  const n = (ex.name || '').toLowerCase();
+  if (s.includes('ski')) return 'snow-outline';
+  if (s.includes('row')) return 'boat-outline';
+  if (s.includes('sled')) return 'albums-outline';
+  if (s.includes('wall')) return 'basketball-outline';
+  if (s.includes('farmer')) return 'barbell-outline';
+  if (s.includes('sandbag')) return 'cube-outline';
+  if (s.includes('burpee')) return 'flash-outline';
+  if (/run|jog|tempo|interval|repeat|sprint/.test(n)) return 'walk-outline';
+  if (/squat|deadlift|press|lunge|pull|bench|swing|curl/.test(n)) return 'barbell-outline';
+  if (/plank|hold/.test(n)) return 'time-outline';
+  return 'fitness-outline';
 }
 
 // ───────── main screen ─────────
@@ -127,13 +176,33 @@ export default function WorkoutSessionScreen() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [cardioModalFor, setCardioModalFor] = useState<string | null>(null);
+  // Per-session equipment override: "I don't have this station today".
+  // Session-local (not persisted) — the permanent profile is the source of
+  // truth for "I never have it". 'skip' drops the station for today; 'swap'
+  // shows the build-equivalent substitute to log against instead.
+  const [equipmentOverrides, setEquipmentOverrides] = useState<
+    Record<string, 'skip' | 'swap'>
+  >({});
+  const setOverride = (exerciseId: string, mode: 'skip' | 'swap' | null) =>
+    setEquipmentOverrides((prev) => {
+      const next = { ...prev };
+      if (mode === null) delete next[exerciseId];
+      else next[exerciseId] = mode;
+      return next;
+    });
 
-  // Auto-expand first unlogged exercise on load.
+  // Auto-expand the first unlogged exercise ONCE on load. Guard with a ref so
+  // it never re-fires — otherwise collapsing the first card sets expandedId to
+  // null, which used to immediately re-expand it (you couldn't close it).
+  const didAutoExpand = useRef(false);
   useEffect(() => {
-    if (!annotatedWorkout || expandedId !== null) return;
+    if (didAutoExpand.current || !annotatedWorkout) return;
     const first = annotatedWorkout.exercises.find((e) => !loggedExerciseIds.has(e.id));
-    if (first) setExpandedId(first.id);
-  }, [annotatedWorkout, loggedExerciseIds, expandedId]);
+    if (first) {
+      setExpandedId(first.id);
+      didAutoExpand.current = true;
+    }
+  }, [annotatedWorkout, loggedExerciseIds]);
 
   // ── per-card save handler. Persistence is sacred — payloads match the
   //    pre-rework shape exactly. Sets POST one row per filled set; cardio
@@ -157,7 +226,7 @@ export default function WorkoutSessionScreen() {
           };
           if (!isNaN(reps)) body.actual_reps = reps;
           if (weight) body.actual_weight = weight;
-          if (i === card.setInputs.length - 1 && card.notes.trim()) body.notes = card.notes.trim();
+          if (i === card.setInputs.length - 1 && composeNote(card)) body.notes = composeNote(card);
           try {
             const r = await api.post<{ exercise_log: ExerciseLog }>(
               `/api/workouts/${workout.id}/exercise-logs`,
@@ -187,7 +256,8 @@ export default function WorkoutSessionScreen() {
           const dist = parseInt(card.actualDistance, 10);
           if (!isNaN(dist)) body.actual_distance_meters = dist;
         }
-        if (card.notes.trim()) body.notes = card.notes.trim();
+        if (card.actualLoad.trim()) body.actual_weight = `${card.actualLoad.trim()} kg`;
+        if (composeNote(card)) body.notes = composeNote(card);
         try {
           const r = await api.post<{ exercise_log: ExerciseLog }>(
             `/api/workouts/${workout.id}/exercise-logs`,
@@ -199,11 +269,12 @@ export default function WorkoutSessionScreen() {
           console.warn('Failed to save cardio log:', err.message);
         }
       } else {
-        if (card.notes.trim()) {
+        const note = composeNote(card);
+        if (note) {
           const body = {
             exercise_id: exercise.id,
             set_number: 1,
-            notes: card.notes.trim(),
+            notes: note,
           };
           try {
             const r = await api.post<{ exercise_log: ExerciseLog }>(
@@ -385,12 +456,22 @@ export default function WorkoutSessionScreen() {
               {annotatedWorkout.exercises.map((ex, i) => (
                 <View key={ex.id} style={runnaStyles.summaryRow}>
                   <Text style={runnaStyles.summaryRowIdx}>{i + 1}.</Text>
-                  <Text style={runnaStyles.summaryRowText}>
-                    {ex.name}
-                    {ex.distance_meters ? ` · ${formatDistance(ex.distance_meters, units)}` : ''}
-                    {ex.sets && ex.sets > 1 ? ` × ${ex.sets}` : ''}
-                    {ex.duration_seconds ? ` · ${Math.round(ex.duration_seconds / 60)} min` : ''}
-                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={runnaStyles.summaryRowText}>
+                      {ex.name}
+                      {ex.distance_meters ? ` · ${formatDistance(ex.distance_meters, units)}` : ''}
+                      {ex.sets && ex.sets > 1 ? ` × ${ex.sets}` : ''}
+                      {ex.duration_seconds ? ` · ${Math.round(ex.duration_seconds / 60)} min` : ''}
+                    </Text>
+                    {(ex as any).annotation?.paceTarget && (
+                      <Text style={runnaStyles.summaryRowPace}>
+                        {(ex as any).annotation.paceTarget.zoneLabel} · {(ex as any).annotation.paceTarget.rangeText}
+                        {(ex as any).annotation.paceTarget.repText
+                          ? `  (per rep ${(ex as any).annotation.paceTarget.repText})`
+                          : ''}
+                      </Text>
+                    )}
+                  </View>
                 </View>
               ))}
               {annotatedWorkout.exercises.length === 0 && (
@@ -471,6 +552,12 @@ export default function WorkoutSessionScreen() {
               isExpanded={expandedId === exercise.id}
               isSaving={savingId === exercise.id}
               units={units}
+              override={equipmentOverrides[exercise.id]}
+              substitute={substituteForStation(exercise.station)}
+              onSetOverride={(mode) => {
+                setOverride(exercise.id, mode);
+                if (mode === 'skip') setExpandedId((prev) => (prev === exercise.id ? null : prev));
+              }}
               onToggle={() =>
                 setExpandedId((prev) => (prev === exercise.id ? null : exercise.id))
               }
@@ -499,6 +586,10 @@ export default function WorkoutSessionScreen() {
         <CardioTimerModal
           visible={true}
           exercise={annotatedWorkout.exercises.find((e) => e.id === cardioModalFor)!}
+          paceTarget={
+            (annotatedWorkout.exercises.find((e) => e.id === cardioModalFor) as any)?.annotation
+              ?.paceTarget ?? null
+          }
           card={cardStates[cardioModalFor]}
           onChange={(updater) => setCardState(cardioModalFor, updater)}
           onClose={(elapsedSecs) => {
@@ -524,29 +615,65 @@ export default function WorkoutSessionScreen() {
 function ExerciseLogCard(props: {
   index: number;
   exercise: Exercise;
-  annotation?: { swap?: { altName: string; note: string }; paceTarget?: { rangeText: string } };
+  annotation?: {
+    swap?: { altName: string; note: string };
+    paceTarget?: { zoneLabel: string; rangeText: string; repText?: string; cue: string };
+  };
   card: CardState | undefined;
   isLogged: boolean;
   isExpanded: boolean;
   isSaving: boolean;
   units: UnitsPreference;
+  override?: 'skip' | 'swap';
+  substitute?: { altName: string; note: string } | null;
+  onSetOverride: (mode: 'skip' | 'swap' | null) => void;
   onToggle: () => void;
   onChangeCard: (updater: (s: CardState) => CardState) => void;
   onSave: () => void;
   onOpenCardio: () => void;
 }) {
-  const { exercise, annotation, card, isLogged, isExpanded, isSaving, units } = props;
+  const { exercise, annotation, card, isLogged, isExpanded, isSaving, units, override, substitute } =
+    props;
+  const [guideOpen, setGuideOpen] = useState(false);
   if (!card) return null;
   const mode = getExerciseInputMode(exercise);
+  const canOverride = !!exercise.station && !!substitute;
+
+  // Skipped-today: collapse to a compact muted row with an undo.
+  if (override === 'skip') {
+    return (
+      <View style={[styles.card, styles.cardSkipped]}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.cardIndex, styles.cardIndexSkipped]}>
+            <Ionicons name="remove" size={16} color={Colors.textMuted} />
+          </View>
+          <View style={styles.cardHeaderText}>
+            <Text style={styles.cardNameSkipped}>{exercise.name}</Text>
+            <Text style={styles.cardSkippedLabel}>Skipped today — no {exercise.station} here</Text>
+          </View>
+          <TouchableOpacity onPress={() => props.onSetOverride(null)} hitSlop={10}>
+            <Text style={styles.eqUndo}>Undo</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   // Prescribed details (always visible)
   const prescribedBits: string[] = [];
-  if (exercise.sets) prescribedBits.push(`${exercise.sets} sets`);
-  if (exercise.reps) prescribedBits.push(`${exercise.reps} reps`);
+  const presetSets = exercise.sets ?? 0;
+  if (exercise.distance_meters && !exercise.reps) {
+    // Distance work (run intervals, carries): "6 × 800m", or "100m" for a
+    // single effort — avoids the wrong-sounding "6 sets · 800m" / "1 sets".
+    const dist = formatDistance(exercise.distance_meters, units);
+    prescribedBits.push(presetSets > 1 ? `${presetSets} × ${dist}` : dist);
+  } else {
+    if (presetSets > 1) prescribedBits.push(`${presetSets} sets`);
+    if (exercise.reps) prescribedBits.push(`${exercise.reps} reps`);
+    if (exercise.distance_meters) prescribedBits.push(formatDistance(exercise.distance_meters, units));
+  }
   if (exercise.weight) prescribedBits.push(exercise.weight);
   if (exercise.duration_seconds) prescribedBits.push(formatSeconds(exercise.duration_seconds));
-  if (exercise.distance_meters) prescribedBits.push(formatDistance(exercise.distance_meters, units));
-  if (annotation?.paceTarget) prescribedBits.push(annotation.paceTarget.rangeText);
 
   return (
     <View style={[styles.card, isLogged && styles.cardLogged]}>
@@ -563,10 +690,40 @@ function ExerciseLogCard(props: {
             <Text style={styles.cardName}>{exercise.name}</Text>
             {exercise.station && <Text style={styles.cardStation}>{exercise.station}</Text>}
             <Text style={styles.cardPrescribed}>{prescribedBits.join('  ·  ')}</Text>
-            {annotation?.swap && (
+            {annotation?.paceTarget && (
+              <Text style={styles.cardPace}>
+                {annotation.paceTarget.zoneLabel}
+                <Text style={styles.cardPaceRange}>  ·  {annotation.paceTarget.rangeText}</Text>
+                {annotation.paceTarget.repText ? (
+                  <Text style={styles.cardPaceRange}>{`   per rep ${annotation.paceTarget.repText}`}</Text>
+                ) : null}
+              </Text>
+            )}
+            {annotation?.swap && !override && (
               <Text style={styles.cardSwap}>
                 Swap: {exercise.station} → {annotation.swap.altName}
               </Text>
+            )}
+            {override === 'swap' && substitute && (
+              <View style={styles.eqSwapBox}>
+                <Text style={styles.eqSwapTitle}>Substitute · {substitute.altName}</Text>
+                <Text style={styles.eqSwapNote}>{substitute.note}</Text>
+                <TouchableOpacity onPress={() => props.onSetOverride(null)} hitSlop={8}>
+                  <Text style={styles.eqUndo}>Use {exercise.station} instead</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {canOverride && !override && (
+              <View style={styles.eqPromptRow}>
+                <Text style={styles.eqPrompt}>No {exercise.station} here?</Text>
+                <TouchableOpacity onPress={() => props.onSetOverride('swap')} hitSlop={8}>
+                  <Text style={styles.eqPromptAction}>Substitute</Text>
+                </TouchableOpacity>
+                <Text style={styles.eqPromptDot}>·</Text>
+                <TouchableOpacity onPress={() => props.onSetOverride('skip')} hitSlop={8}>
+                  <Text style={styles.eqPromptAction}>Skip today</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </View>
           <Ionicons
@@ -579,11 +736,33 @@ function ExerciseLogCard(props: {
 
       {isExpanded && (
         <View style={styles.cardBody}>
+          {/* Form demo slot — opens text form-guide now; video drops in later */}
+          <TouchableOpacity
+            style={styles.demoRow}
+            activeOpacity={0.85}
+            onPress={() => setGuideOpen(true)}
+          >
+            <View style={styles.demoIconTile}>
+              <Ionicons name={iconForExercise(exercise)} size={24} color={Colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.demoTitle}>How to: {exercise.station || exercise.name}</Text>
+              <Text style={styles.demoSub}>
+                {guideForExercise(exercise) ? 'Form cues + demo' : 'Demo coming soon'}
+              </Text>
+            </View>
+            <Ionicons name="information-circle-outline" size={26} color={Colors.textMuted} />
+          </TouchableOpacity>
+          <FormGuideModal visible={guideOpen} exercise={exercise} onClose={() => setGuideOpen(false)} />
+
           {annotation?.swap && <Text style={styles.cardSwapNote}>{annotation.swap.note}</Text>}
+          {annotation?.paceTarget && <Text style={styles.cardPaceCue}>{annotation.paceTarget.cue}</Text>}
 
           {mode === 'strength' && (
             <StrengthInputs
               setInputs={card.setInputs}
+              targetReps={exercise.reps}
+              targetWeight={exercise.weight}
               onChange={(next) => props.onChangeCard((s) => ({ ...s, setInputs: next }))}
             />
           )}
@@ -591,21 +770,29 @@ function ExerciseLogCard(props: {
           {mode === 'cardio' && (
             <CardioInputs
               card={card}
+              loaded={!!exercise.station && !!exercise.weight}
               onChangeDuration={(v) =>
                 props.onChangeCard((s) => ({ ...s, actualDuration: v }))
               }
               onChangeDistance={(v) =>
                 props.onChangeCard((s) => ({ ...s, actualDistance: v }))
               }
+              onChangeLoad={(v) => props.onChangeCard((s) => ({ ...s, actualLoad: v }))}
               onOpenTimer={props.onOpenCardio}
             />
           )}
 
-          <Text style={styles.fieldLabel}>Notes</Text>
+          {/* Effort — a tap-scale, not freetext, so it's quick mid-session */}
+          <EffortSelector
+            value={card.rpe}
+            onChange={(n) => props.onChangeCard((s) => ({ ...s, rpe: n }))}
+          />
+
+          {/* Optional free note, secondary to the effort scale */}
           <TextInput
             value={card.notes}
             onChangeText={(t) => props.onChangeCard((s) => ({ ...s, notes: t }))}
-            placeholder="How did it feel?"
+            placeholder="Add a note (optional)"
             placeholderTextColor={Colors.textMuted}
             style={styles.notesInput}
             multiline
@@ -614,7 +801,7 @@ function ExerciseLogCard(props: {
           <Button
             title={isLogged ? 'Update' : isSaving ? 'Saving…' : 'Save exercise'}
             onPress={props.onSave}
-            size="md"
+            size="lg"
             style={{ marginTop: Spacing.md }}
           />
         </View>
@@ -627,6 +814,8 @@ function ExerciseLogCard(props: {
 
 function StrengthInputs(props: {
   setInputs: SetInput[];
+  targetReps?: number | null;
+  targetWeight?: string | null;
   onChange: (next: SetInput[]) => void;
 }) {
   const update = (idx: number, field: 'reps' | 'weight', value: string) => {
@@ -634,6 +823,11 @@ function StrengthInputs(props: {
     next[idx] = { ...next[idx], [field]: value };
     props.onChange(next);
   };
+
+  // Show the prescribed target as the placeholder so the athlete sees the
+  // goal in each field without having to look up at the header.
+  const repsPlaceholder = props.targetReps ? String(props.targetReps) : '—';
+  const weightPlaceholder = props.targetWeight ? props.targetWeight : '—';
 
   return (
     <View>
@@ -649,14 +843,14 @@ function StrengthInputs(props: {
             value={s.reps}
             onChangeText={(v) => update(i, 'reps', v)}
             keyboardType="number-pad"
-            placeholder="—"
+            placeholder={repsPlaceholder}
             placeholderTextColor={Colors.textMuted}
             style={[styles.setsInput, { flex: 1 }]}
           />
           <TextInput
             value={s.weight}
             onChangeText={(v) => update(i, 'weight', v)}
-            placeholder="—"
+            placeholder={weightPlaceholder}
             placeholderTextColor={Colors.textMuted}
             style={[styles.setsInput, { flex: 1 }]}
           />
@@ -666,12 +860,98 @@ function StrengthInputs(props: {
   );
 }
 
+// ───────── Effort selector (RPE 1–10, tap-scale) ─────────
+// Replaces the freetext "how did it feel?" — a quick tap-target scale the
+// athlete can hit between efforts, colour-coded easy → hard.
+
+function EffortSelector(props: { value: number | null; onChange: (n: number) => void }) {
+  const [trackW, setTrackW] = useState(0);
+  // Refs so the once-created PanResponder never closes over stale width/handler.
+  const trackWRef = useRef(0);
+  const onChangeRef = useRef(props.onChange);
+  onChangeRef.current = props.onChange;
+  const lastRef = useRef<number | null>(props.value);
+  lastRef.current = props.value;
+
+  const xToValue = (x: number) => {
+    const w = trackWRef.current;
+    if (!w) return lastRef.current ?? 5;
+    return Math.max(1, Math.min(10, Math.round((x / w) * 9) + 1));
+  };
+
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) => {
+        const v = xToValue(e.nativeEvent.locationX);
+        if (v !== lastRef.current) Vibration.vibrate(8);
+        onChangeRef.current(v);
+      },
+      onPanResponderMove: (e) => {
+        const v = xToValue(e.nativeEvent.locationX);
+        if (v !== lastRef.current) {
+          Vibration.vibrate(6);
+          onChangeRef.current(v);
+        }
+      },
+    })
+  ).current;
+
+  const v = props.value ?? 0;
+  const pct = v ? (v - 1) / 9 : 0;
+  const fillColor = v ? effortColor(v) : Colors.surfaceLight;
+
+  return (
+    <View style={styles.effortWrap}>
+      <View style={styles.effortHeader}>
+        <Text style={styles.fieldLabel}>How did it feel?</Text>
+        <Text style={[styles.effortReadout, v ? { color: fillColor } : null]}>
+          {v ? `${v}/10 · ${effortLabel(v)}` : 'Drag to rate'}
+        </Text>
+      </View>
+
+      <View
+        style={styles.sliderHit}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          trackWRef.current = w;
+          setTrackW(w);
+        }}
+        {...pan.panHandlers}
+      >
+        <View style={styles.sliderTrack}>
+          <View style={[styles.sliderFill, { width: `${pct * 100}%`, backgroundColor: fillColor }]} />
+        </View>
+        {v > 0 && trackW > 0 ? (
+          <View
+            style={[
+              styles.sliderThumb,
+              { left: Math.max(0, Math.min(trackW - 28, pct * trackW - 14)), borderColor: fillColor },
+            ]}
+          >
+            <Text style={styles.sliderThumbText}>{v}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.sliderScale}>
+        <Text style={styles.sliderScaleText}>Easy</Text>
+        <Text style={styles.sliderScaleText}>Moderate</Text>
+        <Text style={styles.sliderScaleText}>Max</Text>
+      </View>
+    </View>
+  );
+}
+
 // ───────── Cardio input (typed + Start timer) ─────────
 
 function CardioInputs(props: {
   card: CardState;
+  loaded?: boolean;
   onChangeDuration: (v: string) => void;
   onChangeDistance: (v: string) => void;
+  onChangeLoad: (v: string) => void;
   onOpenTimer: () => void;
 }) {
   const elapsed = liveElapsedSeconds(props.card);
@@ -701,6 +981,22 @@ function CardioInputs(props: {
           />
         </View>
       </View>
+
+      {props.loaded ? (
+        <View style={{ marginTop: Spacing.sm }}>
+          <Text style={styles.fieldLabel}>Weight used — total kg (exclude bodyweight)</Text>
+          <TextInput
+            value={props.card.actualLoad}
+            onChangeText={props.onChangeLoad}
+            keyboardType="numeric"
+            placeholder="e.g. 48"
+            placeholderTextColor={Colors.textMuted}
+            style={styles.cardioInput}
+          />
+          <Text style={styles.loadHint}>Total across both hands. DB or KB is fine. Tap “How to” for the race load.</Text>
+        </View>
+      ) : null}
+
       <TouchableOpacity onPress={props.onOpenTimer} style={styles.timerBtn} activeOpacity={0.85}>
         <Ionicons name="stopwatch-outline" size={18} color={Colors.black} />
         <Text style={styles.timerBtnText}>
@@ -721,11 +1017,17 @@ function CardioTimerModal(props: {
   visible: boolean;
   exercise: Exercise;
   card: CardState;
+  paceTarget?: { perKmSeconds: number; rangeText: string; zoneLabel: string; cue: string } | null;
   onChange: (updater: (s: CardState) => CardState) => void;
   onClose: (elapsedSecs: number) => void;
 }) {
-  const { card } = props;
-  const [tick, setTick] = useState(0);
+  const { card, exercise, paceTarget } = props;
+  const [, setTick] = useState(0);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  // A "run" (no station, has distance) gets a Treadmill / Open-run choice;
+  // ergs (row/ski) and sleds skip straight to the basic timer.
+  const isRun = !exercise.station && (exercise.distance_meters ?? 0) > 0;
+  const [runMode, setRunMode] = useState<'treadmill' | 'open' | null>(isRun ? null : 'open');
 
   // Tick at 250ms while the timer is running, so the displayed elapsed updates.
   useEffect(() => {
@@ -733,6 +1035,27 @@ function CardioTimerModal(props: {
     const id = setInterval(() => setTick((t) => t + 1), 250);
     return () => clearInterval(id);
   }, [card.cardioRunning]);
+
+  const start = () => {
+    props.onChange((s) => ({ ...s, cardioRunning: true, cardioStartedAt: Date.now() }));
+  };
+
+  // 5 · 4 · 3 · 2 · 1 · GO countdown before the stopwatch starts — athletes
+  // need a beat to get moving (and to step onto a treadmill).
+  useEffect(() => {
+    if (countdown === null) return;
+    if (countdown <= 0) {
+      Vibration.vibrate(220);
+      start();
+      setCountdown(null);
+      return;
+    }
+    Vibration.vibrate(15);
+    const id = setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
+    return () => clearTimeout(id);
+    // start is stable enough; we intentionally key only on countdown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdown]);
 
   // Hardware back on Android prompts confirm — never silently dismiss.
   useEffect(() => {
@@ -747,26 +1070,32 @@ function CardioTimerModal(props: {
     return () => sub.remove();
   }, [props.visible, card]);
 
-  const elapsed = liveElapsedSeconds(card);
-
-  const start = () => {
-    props.onChange((s) => ({
-      ...s,
-      cardioRunning: true,
-      cardioStartedAt: Date.now(),
-      // cardioElapsed unchanged — accumulates across pauses
-    }));
-  };
   const pause = () => {
     const now = liveElapsedSeconds(card);
-    props.onChange((s) => ({
-      ...s,
-      cardioRunning: false,
-      cardioStartedAt: null,
-      cardioElapsed: now,
-    }));
+    props.onChange((s) => ({ ...s, cardioRunning: false, cardioStartedAt: null, cardioElapsed: now }));
   };
   const stop = () => props.onClose(liveElapsedSeconds(card));
+  const onStartPress = () => {
+    if (card.cardioElapsed > 0) start(); // resuming — no countdown
+    else setCountdown(5);
+  };
+
+  const elapsed = liveElapsedSeconds(card);
+
+  // ── Target maths (drives "how do I know I'm done", esp. on a treadmill) ──
+  const distance = exercise.distance_meters ?? 0;
+  const sets = exercise.sets ?? 1;
+  const perKm = paceTarget?.perKmSeconds ?? null;
+  const isInterval = sets > 1 && distance > 0;
+  const fmtDist = (m: number) => (m >= 1000 && m % 1000 === 0 ? `${m / 1000} km` : `${m} m`);
+  const perRepSec = perKm && distance ? Math.round((perKm * distance) / 1000) : null;
+  const totalTargetSec = perRepSec ? perRepSec * (isInterval ? sets : 1) : null;
+  const treadmillKmh = perKm ? 3600 / perKm : null;
+  const distanceLabel = distance ? (isInterval ? `${sets} × ${fmtDist(distance)}` : fmtDist(distance)) : null;
+  const progress = totalTargetSec ? Math.min(1, elapsed / totalTargetSec) : 0;
+  const remainingSec = totalTargetSec ? Math.max(0, totalTargetSec - elapsed) : null;
+  const isTreadmill = runMode === 'treadmill';
+  const picking = isRun && runMode === null;
 
   return (
     <Modal
@@ -774,8 +1103,6 @@ function CardioTimerModal(props: {
       animationType="slide"
       presentationStyle="fullScreen"
       onRequestClose={() => {
-        // iOS "swipe down" doesn't fire here in fullScreen, but Android back will.
-        // The Android handler above catches it; this is the fallback for safety.
         Alert.alert('Stop timer?', 'Your elapsed time will be kept.', [
           { text: 'Keep timing', style: 'cancel' },
           { text: 'Stop', onPress: stop },
@@ -783,33 +1110,189 @@ function CardioTimerModal(props: {
       }}
     >
       <SafeAreaView style={styles.timerModal} edges={['top', 'bottom']}>
-        <Text style={styles.timerExerciseName}>{props.exercise.name}</Text>
-        {props.exercise.station && (
-          <Text style={styles.timerStation}>{props.exercise.station}</Text>
+        {picking ? (
+          // ── Run mode picker ──────────────────────────────────────────────
+          <>
+            <Text style={styles.timerExerciseName}>{exercise.name}</Text>
+            {distanceLabel && <Text style={styles.timerStation}>{distanceLabel}</Text>}
+            <Text style={styles.pickerPrompt}>How are you running this?</Text>
+
+            <TouchableOpacity
+              style={styles.pickerCard}
+              activeOpacity={0.85}
+              onPress={() => setRunMode('treadmill')}
+            >
+              <Ionicons name="speedometer-outline" size={30} color={Colors.primary} />
+              <Text style={styles.pickerTitle}>Treadmill</Text>
+              <Text style={styles.pickerSub}>Shows your target speed, time and progress.</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.pickerCard}
+              activeOpacity={0.85}
+              onPress={() => setRunMode('open')}
+            >
+              <Ionicons name="trail-sign-outline" size={30} color={Colors.primary} />
+              <Text style={styles.pickerTitle}>Open run</Text>
+              <Text style={styles.pickerSub}>Just a timer — run by feel.</Text>
+            </TouchableOpacity>
+
+            <Button title="Cancel" variant="ghost" size="lg" onPress={stop} style={{ marginTop: Spacing.md }} />
+          </>
+        ) : (
+          // ── Timer (treadmill = full guidance, open = simple) ─────────────
+          <>
+            <Text style={styles.timerExerciseName}>{exercise.name}</Text>
+            {distanceLabel && (
+              <Text style={styles.timerStation}>
+                {distanceLabel}
+                {paceTarget ? ` · ${paceTarget.zoneLabel}` : ''}
+                {isRun ? (
+                  <Text onPress={!card.cardioRunning ? () => setRunMode(null) : undefined}>
+                    {'   '}
+                    <Text style={styles.modeChip}>
+                      {isTreadmill ? '· Treadmill' : '· Open run'}
+                      {!card.cardioRunning ? ' · change' : ''}
+                    </Text>
+                  </Text>
+                ) : null}
+              </Text>
+            )}
+
+            {/* Target card — both modes show target time + cue; treadmill adds speed */}
+            {distance > 0 && (totalTargetSec || paceTarget) && (
+              <View style={styles.timerTargetCard}>
+                {totalTargetSec ? (
+                  <Text style={styles.timerTargetMain}>
+                    Target ≈ {formatSeconds(totalTargetSec)}
+                    {paceTarget ? `  ·  ${paceTarget.rangeText}` : ''}
+                  </Text>
+                ) : null}
+                {paceTarget?.cue ? <Text style={styles.timerCue}>{paceTarget.cue}</Text> : null}
+                {isTreadmill && treadmillKmh ? (
+                  <Text style={styles.timerTreadmill}>
+                    Treadmill: set ≈ {treadmillKmh.toFixed(1)} km/h and run {distanceLabel}
+                  </Text>
+                ) : null}
+              </View>
+            )}
+
+            {/* Elapsed OR the get-ready countdown */}
+            {countdown !== null ? (
+              <View style={styles.timerCountdownWrap}>
+                <Text style={styles.timerCountdownLabel}>Get ready</Text>
+                <Text style={styles.timerCountdown}>{countdown === 0 ? 'GO' : countdown}</Text>
+              </View>
+            ) : (
+              <Text style={styles.timerElapsed}>{formatSeconds(elapsed)}</Text>
+            )}
+
+            {/* Progress bar — treadmill only (open run goes by feel) */}
+            {isTreadmill && totalTargetSec && countdown === null ? (
+              <View style={styles.timerProgressWrap}>
+                <View style={styles.timerProgressTrack}>
+                  <View style={[styles.timerProgressFill, { width: `${Math.round(progress * 100)}%` }]} />
+                </View>
+                <Text style={styles.timerRemaining}>
+                  {remainingSec! > 0 ? `~${formatSeconds(remainingSec!)} to target` : 'Target reached 🎉'}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.timerButtons}>
+              {countdown !== null ? (
+                <Button
+                  title="Cancel"
+                  variant="ghost"
+                  size="lg"
+                  onPress={() => setCountdown(null)}
+                  style={{ marginBottom: Spacing.md }}
+                />
+              ) : !card.cardioRunning ? (
+                <Button
+                  title={card.cardioElapsed > 0 ? 'Resume' : 'Start'}
+                  onPress={onStartPress}
+                  size="lg"
+                  style={{ marginBottom: Spacing.md }}
+                />
+              ) : (
+                <Button
+                  title="Pause"
+                  onPress={pause}
+                  variant="ghost"
+                  size="lg"
+                  style={{ marginBottom: Spacing.md }}
+                />
+              )}
+              <Button title="Done" onPress={stop} size="lg" />
+            </View>
+          </>
         )}
-
-        <Text style={styles.timerElapsed}>{formatSeconds(elapsed)}</Text>
-
-        <View style={styles.timerButtons}>
-          {!card.cardioRunning ? (
-            <Button
-              title={card.cardioElapsed > 0 ? 'Resume' : 'Start'}
-              onPress={start}
-              size="lg"
-              style={{ marginBottom: Spacing.md }}
-            />
-          ) : (
-            <Button
-              title="Pause"
-              onPress={pause}
-              variant="ghost"
-              size="lg"
-              style={{ marginBottom: Spacing.md }}
-            />
-          )}
-          <Button title="Done" onPress={stop} size="lg" />
-        </View>
       </SafeAreaView>
+    </Modal>
+  );
+}
+
+// ───────── Form guide modal (per-exercise "How to") ─────────
+
+function FormGuideModal(props: { visible: boolean; exercise: Exercise; onClose: () => void }) {
+  const { exercise } = props;
+  const guide = guideForExercise(exercise);
+  return (
+    <Modal visible={props.visible} animationType="slide" transparent onRequestClose={props.onClose}>
+      <View style={styles.guideBackdrop}>
+        <View style={styles.guideSheet}>
+          <View style={styles.guideHeader}>
+            <View style={styles.demoIconTile}>
+              <Ionicons name={iconForExercise(exercise)} size={26} color={Colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.guideTitle}>{exercise.station || exercise.name}</Text>
+              {exercise.weight ? <Text style={styles.guideWeight}>{exercise.weight}</Text> : null}
+            </View>
+            <TouchableOpacity onPress={props.onClose} hitSlop={12}>
+              <Ionicons name="close" size={26} color={Colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Video slot — reviewed demo footage plays here once it exists */}
+          <View style={styles.guideVideo}>
+            <Ionicons name="videocam-outline" size={24} color={Colors.textMuted} />
+            <Text style={styles.guideVideoText}>Video demo coming soon</Text>
+          </View>
+
+          <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+            {guide?.equipment ? (
+              <View style={styles.guideEquip}>
+                <Ionicons name="barbell-outline" size={16} color={Colors.primary} />
+                <Text style={styles.guideEquipText}>{guide.equipment}</Text>
+              </View>
+            ) : null}
+            {guide ? (
+              <>
+                {guide.steps.map((s, i) => (
+                  <View key={i} style={styles.guideStepRow}>
+                    <View style={styles.guideStepNum}>
+                      <Text style={styles.guideStepNumText}>{i + 1}</Text>
+                    </View>
+                    <Text style={styles.guideStepText}>{s}</Text>
+                  </View>
+                ))}
+                {guide.watch ? (
+                  <View style={styles.guideWatch}>
+                    <Ionicons name="warning-outline" size={16} color={Colors.recoveryYellow} />
+                    <Text style={styles.guideWatchText}>{guide.watch}</Text>
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.guideStepText}>Form guide coming soon for this movement.</Text>
+            )}
+          </ScrollView>
+
+          <Button title="Got it" onPress={props.onClose} size="lg" style={{ marginTop: Spacing.md }} />
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -862,10 +1345,31 @@ const styles = StyleSheet.create({
   cardIndexLogged: { backgroundColor: Colors.primary },
   cardIndexText: { color: Colors.textSecondary, fontSize: FontSize.caption, fontWeight: FontWeight.semibold },
   cardHeaderText: { flex: 1 },
-  cardName: { color: Colors.text, fontSize: FontSize.body, fontWeight: FontWeight.semibold },
-  cardStation: { color: Colors.primary, fontSize: FontSize.caption, marginTop: 2 },
-  cardPrescribed: { color: Colors.textSecondary, fontSize: FontSize.caption, marginTop: 2 },
+  cardName: { color: Colors.text, fontSize: FontSize.bodyLarge, fontWeight: FontWeight.bold },
+  cardStation: { color: Colors.primary, fontSize: FontSize.body, marginTop: 2, fontWeight: FontWeight.medium },
+  cardPrescribed: { color: Colors.text, fontSize: FontSize.body, marginTop: 3, fontWeight: FontWeight.semibold },
   cardSwap: { color: Colors.recoveryYellow, fontSize: FontSize.caption, fontWeight: FontWeight.semibold, marginTop: 4 },
+  cardPace: { color: Colors.primary, fontSize: FontSize.caption, fontWeight: FontWeight.bold, marginTop: 4 },
+  cardPaceRange: { color: Colors.textSecondary, fontWeight: FontWeight.medium },
+  cardPaceCue: { color: Colors.textMuted, fontSize: FontSize.caption, marginBottom: Spacing.sm, fontStyle: 'italic' },
+  // Per-session equipment override
+  eqPromptRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: 6 },
+  eqPrompt: { color: Colors.textMuted, fontSize: FontSize.caption },
+  eqPromptAction: { color: Colors.primary, fontSize: FontSize.caption, fontWeight: FontWeight.bold },
+  eqPromptDot: { color: Colors.textMuted, fontSize: FontSize.caption },
+  eqUndo: { color: Colors.primary, fontSize: FontSize.caption, fontWeight: FontWeight.semibold, marginTop: 4 },
+  eqSwapBox: {
+    marginTop: 6,
+    paddingLeft: Spacing.sm,
+    borderLeftWidth: 2,
+    borderLeftColor: Colors.recoveryYellow,
+  },
+  eqSwapTitle: { color: Colors.recoveryYellow, fontSize: FontSize.caption, fontWeight: FontWeight.bold },
+  eqSwapNote: { color: Colors.textSecondary, fontSize: FontSize.caption, marginTop: 1 },
+  cardSkipped: { opacity: 0.6 },
+  cardIndexSkipped: { backgroundColor: Colors.surfaceLight },
+  cardNameSkipped: { color: Colors.textSecondary, fontSize: FontSize.body, fontWeight: FontWeight.semibold, textDecorationLine: 'line-through' },
+  cardSkippedLabel: { color: Colors.textMuted, fontSize: FontSize.caption, marginTop: 2 },
   cardBody: {
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.md,
@@ -874,6 +1378,25 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.md,
   },
   cardSwapNote: { color: Colors.textMuted, fontSize: FontSize.caption, marginBottom: Spacing.sm },
+  demoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surfaceLight,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    marginBottom: Spacing.sm,
+  },
+  demoIconTile: {
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  demoTitle: { color: Colors.text, fontSize: FontSize.body, fontWeight: FontWeight.semibold },
+  demoSub: { color: Colors.textMuted, fontSize: FontSize.caption, marginTop: 1 },
 
   fieldLabel: {
     color: Colors.textMuted,
@@ -890,8 +1413,63 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderRadius: BorderRadius.md,
-    minHeight: 60,
+    minHeight: 52,
+    marginTop: Spacing.sm,
     textAlignVertical: 'top',
+  },
+
+  // Effort selector
+  effortWrap: { marginTop: Spacing.md },
+  effortHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
+  effortReadout: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.bold,
+  },
+  // Effort drag slider
+  sliderHit: {
+    height: 44,
+    justifyContent: 'center',
+    marginTop: 10,
+  },
+  sliderTrack: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.surfaceLight,
+    overflow: 'hidden',
+  },
+  sliderFill: {
+    height: 10,
+    borderRadius: 5,
+  },
+  sliderThumb: {
+    position: 'absolute',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.background,
+    borderWidth: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sliderThumbText: {
+    color: Colors.text,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.black,
+  },
+  sliderScale: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  sliderScaleText: {
+    color: Colors.textMuted,
+    fontSize: 10,
+    fontWeight: FontWeight.semibold,
   },
 
   setsHeader: {
@@ -906,14 +1484,15 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     marginBottom: Spacing.xs,
   },
-  setsColValue: { color: Colors.textSecondary, fontSize: FontSize.body, fontWeight: FontWeight.semibold },
+  setsColValue: { color: Colors.text, fontSize: FontSize.bodyLarge, fontWeight: FontWeight.bold },
   setsInput: {
     backgroundColor: Colors.surfaceLight,
     color: Colors.text,
-    fontSize: FontSize.body,
+    fontSize: FontSize.bodyLarge,
+    fontWeight: FontWeight.semibold,
     paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs + 2,
-    borderRadius: BorderRadius.sm,
+    minHeight: 48,
+    borderRadius: BorderRadius.md,
     textAlign: 'center',
   },
 
@@ -921,23 +1500,25 @@ const styles = StyleSheet.create({
   cardioInput: {
     backgroundColor: Colors.surfaceLight,
     color: Colors.text,
-    fontSize: FontSize.body,
+    fontSize: FontSize.bodyLarge,
+    fontWeight: FontWeight.semibold,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    minHeight: 52,
     borderRadius: BorderRadius.md,
   },
+  loadHint: { color: Colors.textMuted, fontSize: FontSize.caption, marginTop: 4, lineHeight: 16 },
   timerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
     backgroundColor: Colors.primary,
-    paddingVertical: Spacing.sm + 2,
+    paddingVertical: Spacing.md + 2,
     paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.md,
-    marginTop: Spacing.sm,
+    borderRadius: BorderRadius.lg,
+    marginTop: Spacing.md,
   },
-  timerBtnText: { color: Colors.black, fontSize: FontSize.body, fontWeight: FontWeight.semibold },
+  timerBtnText: { color: Colors.black, fontSize: FontSize.bodyLarge, fontWeight: FontWeight.bold },
 
   finishWrap: { marginTop: Spacing.lg, gap: Spacing.sm },
   finishHint: { color: Colors.textMuted, fontSize: FontSize.caption, textAlign: 'center' },
@@ -964,12 +1545,178 @@ const styles = StyleSheet.create({
   },
   timerElapsed: {
     color: Colors.text,
-    fontSize: 96,
+    fontSize: 88,
     fontWeight: FontWeight.black,
     fontVariant: ['tabular-nums'],
-    marginVertical: Spacing.xxl,
+    marginVertical: Spacing.lg,
   },
-  timerButtons: { width: '100%', maxWidth: 320 },
+  timerButtons: { width: '100%', maxWidth: 340 },
+
+  // Target guidance card
+  timerTargetCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  timerTargetMain: {
+    color: Colors.primary,
+    fontSize: FontSize.bodyLarge,
+    fontWeight: FontWeight.black,
+    textAlign: 'center',
+  },
+  timerCue: {
+    color: Colors.text,
+    fontSize: FontSize.body,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 20,
+  },
+  timerTreadmill: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.caption,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  // Get-ready countdown
+  timerCountdownWrap: { alignItems: 'center', marginVertical: Spacing.lg },
+  timerCountdownLabel: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.semibold,
+    letterSpacing: 1,
+  },
+  timerCountdown: {
+    color: Colors.primary,
+    fontSize: 140,
+    fontWeight: FontWeight.black,
+    fontVariant: ['tabular-nums'],
+    lineHeight: 150,
+  },
+
+  // Progress toward target
+  timerProgressWrap: { width: '100%', maxWidth: 360, marginBottom: Spacing.lg },
+  timerProgressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.surfaceLight,
+    overflow: 'hidden',
+  },
+  timerProgressFill: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.primary,
+  },
+  timerRemaining: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.caption,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+
+  // Run mode picker (Treadmill vs Open run)
+  pickerPrompt: {
+    color: Colors.text,
+    fontSize: FontSize.bodyLarge,
+    fontWeight: FontWeight.bold,
+    marginTop: Spacing.xl,
+    marginBottom: Spacing.md,
+    textAlign: 'center',
+  },
+  pickerCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.md,
+    alignItems: 'center',
+    marginBottom: Spacing.md,
+  },
+  pickerTitle: {
+    color: Colors.text,
+    fontSize: FontSize.heading,
+    fontWeight: FontWeight.black,
+    marginTop: Spacing.sm,
+  },
+  pickerSub: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.body,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  modeChip: {
+    color: Colors.textMuted,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.semibold,
+  },
+
+  // Form guide modal
+  guideBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'flex-end',
+  },
+  guideSheet: {
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: BorderRadius.xl,
+    borderTopRightRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xxl,
+  },
+  guideHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.md },
+  guideTitle: { color: Colors.text, fontSize: FontSize.heading, fontWeight: FontWeight.black },
+  guideWeight: { color: Colors.primary, fontSize: FontSize.body, fontWeight: FontWeight.semibold, marginTop: 2 },
+  guideVideo: {
+    height: 132,
+    borderRadius: BorderRadius.lg,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginBottom: Spacing.md,
+  },
+  guideVideoText: { color: Colors.textMuted, fontSize: FontSize.caption },
+  guideStepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.sm },
+  guideStepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  guideStepNumText: { color: Colors.black, fontSize: FontSize.caption, fontWeight: FontWeight.black },
+  guideStepText: { color: Colors.text, fontSize: FontSize.body, flex: 1, lineHeight: 21 },
+  guideWatch: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    marginTop: 4,
+  },
+  guideWatchText: { color: Colors.recoveryYellow, fontSize: FontSize.caption, flex: 1, lineHeight: 18 },
+  guideEquip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  guideEquipText: { color: Colors.textSecondary, fontSize: FontSize.caption, flex: 1, lineHeight: 18 },
 });
 
 const runnaStyles = StyleSheet.create({
@@ -1032,6 +1779,12 @@ const runnaStyles = StyleSheet.create({
     color: Colors.text,
     fontSize: FontSize.body,
     flex: 1,
+  },
+  summaryRowPace: {
+    color: Colors.primary,
+    fontSize: FontSize.caption,
+    fontWeight: FontWeight.semibold,
+    marginTop: 1,
   },
   summaryEmpty: {
     color: Colors.textMuted,

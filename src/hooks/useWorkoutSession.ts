@@ -20,7 +20,12 @@ export interface CardState {
   setInputs: SetInput[];
   actualDuration: string;
   actualDistance: string;
+  // Total load actually carried (kg) for loaded stations — farmers carry,
+  // sandbag, sleds. Excludes bodyweight. Empty for unloaded work.
+  actualLoad: string;
   notes: string;
+  // Per-exercise effort (RPE 1–10) chosen on the effort slider. null until set.
+  rpe: number | null;
   // Cardio stopwatch — refinement: keep-running-on-tap-away.
   // cardioStartedAt is the wall-clock origin; elapsed is computed from now()
   // when the user reopens the timer view, so leaving the screen doesn't pause.
@@ -35,7 +40,9 @@ export function defaultCardState(): CardState {
     setInputs: [],
     actualDuration: '',
     actualDistance: '',
+    actualLoad: '',
     notes: '',
+    rpe: null,
     cardioStartedAt: null,
     cardioElapsed: 0,
     cardioRunning: false,
@@ -80,13 +87,19 @@ export function useWorkoutSession(workoutId: string | null) {
       // baseline; later updates create new sibling refs only).
       const seeded: Record<string, CardState> = {};
       for (const ex of data.workout.exercises) {
-        // For strength exercises, seed setInputs with one row per prescribed set.
-        const isStrength = (ex.sets ?? 0) > 0 && !ex.station && !ex.distance_meters;
+        // Reps-based work (incl. stationed wall balls / burpees) logs per-set
+        // reps+weight, so seed one row per prescribed set. Mirrors
+        // getExerciseInputMode's reps-first rule in workout-session.tsx.
+        const isReps = (ex.reps ?? 0) > 0;
         const sets = Math.max(1, ex.sets ?? 1);
+        // Pre-FILL reps with the prescribed target (not just a placeholder) so
+        // the athlete can hit Save immediately — "I did the prescription" is
+        // the common case, and an empty placeholder silently saved nothing.
+        const repsDefault = ex.reps ? String(ex.reps) : '';
         seeded[ex.id] = {
           ...defaultCardState(),
-          setInputs: isStrength
-            ? Array.from({ length: sets }, () => ({ reps: '', weight: '' }))
+          setInputs: isReps
+            ? Array.from({ length: sets }, () => ({ reps: repsDefault, weight: '' }))
             : [],
         };
       }

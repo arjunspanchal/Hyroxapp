@@ -20,10 +20,24 @@ import { useUnits } from '../../src/hooks/useUnits';
 import { useNewPRsThisWeek } from '../../src/hooks/useNewPRsThisWeek';
 import { formatPRValue } from '../../src/components/PRRow';
 import { RaceCountdownCard } from '../../src/components/RaceCountdownCard';
+import { useStrava, useStravaRuns } from '../../src/hooks/useStrava';
+import { STRAVA_ENABLED } from '../../src/lib/features';
 
 const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 const capitalize = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s);
+
+// Local YYYY-MM-DD (no UTC shift — matters in tz ahead of/behind UTC).
+function localDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function formatRunMeta(distanceMeters: number, seconds: number): string {
+  const km = distanceMeters / 1000;
+  const kmStr = km >= 10 ? km.toFixed(0) : km.toFixed(1);
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${kmStr} km · ${m}:${s.toString().padStart(2, '0')}`;
+}
 
 export default function TodayScreen() {
   const {
@@ -70,6 +84,20 @@ export default function TodayScreen() {
     [selectedWorkout?.id, profile?.user_id, profile?.updated_at, units, selectedWorkout]
   );
   const swapsNeeded = annotatedWorkout ? swapCount(annotatedWorkout) : 0;
+
+  // Strava "Covered" — for run days, surface a matching imported run so the
+  // athlete doesn't double-log a run they already did in Runna / on their Watch.
+  const strava = useStrava(STRAVA_ENABLED);
+  const { runForDate } = useStravaRuns(STRAVA_ENABLED && strava.status.connected);
+  const selectedDateStr = useMemo(() => {
+    const start = weekData?.week?.start_date;
+    if (!start || !selectedDayNumber) return null;
+    const d = new Date(start + 'T00:00:00');
+    d.setDate(d.getDate() + (selectedDayNumber - 1));
+    return localDateStr(d);
+  }, [weekData?.week?.start_date, selectedDayNumber]);
+  const coveredRun =
+    STRAVA_ENABLED && selectedWorkout?.type === 'run' ? runForDate(selectedDateStr) : null;
 
   const [weekOverviewVisible, setWeekOverviewVisible] = useState(false);
 
@@ -301,6 +329,20 @@ export default function TodayScreen() {
               )}
             </Card>
 
+            {/* Covered by Strava — run already imported for this date */}
+            {coveredRun && (
+              <View style={styles.coveredCard}>
+                <Ionicons name="checkmark-circle" size={20} color={Colors.success} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.coveredTitle}>Covered by Strava</Text>
+                  <Text style={styles.coveredMeta}>
+                    {coveredRun.name} · {formatRunMeta(coveredRun.distance_meters, coveredRun.moving_time_seconds)}
+                    {coveredRun.average_heartrate ? ` · ${Math.round(coveredRun.average_heartrate)} bpm` : ''}
+                  </Text>
+                </View>
+              </View>
+            )}
+
             {/* Exercises */}
             <Text style={styles.sectionTitle}>Exercises</Text>
             {annotatedWorkout?.exercises.map((exercise, index) => (
@@ -517,6 +559,27 @@ const styles = StyleSheet.create({
     fontSize: FontSize.caption,
     fontWeight: FontWeight.semibold,
     marginTop: Spacing.sm,
+  },
+  coveredCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.success,
+    padding: Spacing.md,
+    marginTop: Spacing.md,
+  },
+  coveredTitle: {
+    color: Colors.success,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.bold,
+  },
+  coveredMeta: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.caption,
+    marginTop: 1,
   },
   workoutCardHeader: {
     flexDirection: 'row',

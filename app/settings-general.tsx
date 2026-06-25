@@ -10,6 +10,7 @@ import {
   Modal,
   Linking,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -21,6 +22,8 @@ import { Colors, Spacing, FontSize, FontWeight, BorderRadius } from '../src/lib/
 import { useUnits } from '../src/hooks/useUnits';
 import { useUserPreferences } from '../src/hooks/useUserPreferences';
 import { useProfile } from '../src/hooks/useProfile';
+import { useStrava } from '../src/hooks/useStrava';
+import { STRAVA_ENABLED } from '../src/lib/features';
 import type { UnitsPreference } from '../src/lib/units';
 import {
   ensureNotificationPermission,
@@ -57,6 +60,7 @@ export default function SettingsGeneralScreen() {
   const { units, setUnits } = useUnits();
   const { prefs, update: updatePrefs } = useUserPreferences();
   const { profile } = useProfile();
+  const strava = useStrava(STRAVA_ENABLED);
   const [trackerPickerVisible, setTrackerPickerVisible] = useState(false);
   const [themePickerVisible, setThemePickerVisible] = useState(false);
   const [timePickerVisible, setTimePickerVisible] = useState(false);
@@ -274,6 +278,49 @@ export default function SettingsGeneralScreen() {
             />
           )}
         </Card>
+
+        {/* CONNECTIONS */}
+        {STRAVA_ENABLED && (
+        <>
+        <Text style={styles.sectionTitle}>CONNECTIONS</Text>
+        <Card>
+          <View style={styles.row}>
+            <View style={styles.iconWrap}>
+              <Ionicons name="fitness-outline" size={20} color={Colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>Strava</Text>
+              <Text style={styles.rowSub}>
+                {strava.status.connected
+                  ? `Connected${
+                      strava.status.athlete?.firstname ? ` · ${strava.status.athlete.firstname}` : ''
+                    } — runs sync in, sessions post out.`
+                  : 'Import your runs and post Hyrox sessions to your feed.'}
+              </Text>
+            </View>
+            {strava.loading ? (
+              <ActivityIndicator color={Colors.primary} />
+            ) : (
+              <TouchableOpacity
+                onPress={strava.status.connected ? strava.disconnect : strava.connect}
+                disabled={strava.busy}
+                hitSlop={10}
+              >
+                <Text
+                  style={[
+                    styles.stravaAction,
+                    strava.status.connected && styles.stravaActionDisconnect,
+                  ]}
+                >
+                  {strava.busy ? '…' : strava.status.connected ? 'Disconnect' : 'Connect'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {!!strava.error && <Text style={styles.stravaError}>{strava.error}</Text>}
+        </Card>
+        </>
+        )}
 
         {/* PERSONALIZATION */}
         <Text style={styles.sectionTitle}>PERSONALIZATION</Text>
@@ -638,6 +685,21 @@ const styles = StyleSheet.create({
     fontSize: FontSize.caption,
     marginTop: 2,
     lineHeight: 16,
+  },
+  stravaAction: {
+    color: Colors.primary,
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.bold,
+  },
+  stravaActionDisconnect: {
+    color: Colors.textMuted,
+    fontWeight: FontWeight.semibold,
+  },
+  stravaError: {
+    color: Colors.error,
+    fontSize: FontSize.caption,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.sm,
   },
   rowRight: {
     flexDirection: 'row',

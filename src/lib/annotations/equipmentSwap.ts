@@ -69,12 +69,42 @@ const EQUIPMENT_TO_SWAP: Record<string, Record<string, Substitute>> = {
   },
 };
 
+// Flattened station → substitute lookup, derived from EQUIPMENT_TO_SWAP.
+// Used by the per-session "I don't have it today" override, which is
+// independent of the permanent equipment profile (you might own a ski erg
+// at your main gym but not at the one you're in right now).
+const STATION_TO_SUB: Record<string, Substitute> = (() => {
+  const m: Record<string, Substitute> = {};
+  for (const stations of Object.values(EQUIPMENT_TO_SWAP)) {
+    for (const [station, sub] of Object.entries(stations)) m[station] = sub;
+  }
+  return m;
+})();
+
+/**
+ * The build-equivalent substitute for a station, regardless of what the
+ * user's profile says they own. Returns null for runs / unmapped stations.
+ */
+export function substituteForStation(
+  station: string | null | undefined
+): SwapAnnotation | null {
+  if (!station) return null;
+  const sub = STATION_TO_SUB[station];
+  return sub ? { altName: sub.altName, note: sub.note } : null;
+}
+
 export function swapForExercise(
   station: string | null | undefined,
   availableEquipment: string[] | null | undefined
 ): SwapAnnotation | null {
   if (!station) return null;
-  const haveItem = (item: string) => (availableEquipment ?? []).includes(item);
+  // Case-insensitive match. The equipment vocabulary has drifted over time
+  // (early profiles stored Title Case — "Wall Ball" — while the current
+  // EquipmentList is sentence case — "Wall ball"). Exact-match would mark
+  // owned gear as missing and surface spurious swaps, so we normalize both
+  // sides to lower-case before comparing.
+  const have = new Set((availableEquipment ?? []).map((e) => e.trim().toLowerCase()));
+  const haveItem = (item: string) => have.has(item.trim().toLowerCase());
 
   for (const [item, stations] of Object.entries(EQUIPMENT_TO_SWAP)) {
     if (haveItem(item)) continue;

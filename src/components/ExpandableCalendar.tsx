@@ -38,8 +38,11 @@ interface Props {
 
 const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const HANDLE_HEIGHT = 38;
-// Tall enough to fully contain: paddingTop(6) + week strip (~62) + handle (38)
-const COLLAPSED_HEIGHT = 6 + 62 + HANDLE_HEIGHT; // 106
+// Tall enough to fully contain: paddingTop(6) + week strip (~74) + handle (38).
+// The strip (day label + 32px circle + dot row) measures ~70-74px; the old
+// 62 budget let the bottom dot row sit behind the absolutely-positioned
+// handle, clipping the day-type dots. 74 keeps the strip fully clear.
+const COLLAPSED_HEIGHT = 6 + 74 + HANDLE_HEIGHT; // 118
 // Week strip (62) + divider (17) + month header (30) + DOW row (18) +
 // grid (6 rows × 48 + 5 gaps × 2 = 298) + paddings (10) + handle (38) ≈ 480
 const EXPANDED_HEIGHT = 490;

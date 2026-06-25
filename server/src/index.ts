@@ -9,6 +9,7 @@ import { progressRoutes } from './routes/progress.js';
 import { exerciseRoutes } from './routes/exercises.js';
 import { prRoutes } from './routes/prs.js';
 import { trainerRoutes } from './routes/trainer.js';
+import { stravaRoutes } from './routes/strava.js';
 
 const server = Fastify({ logger: true });
 
@@ -26,6 +27,7 @@ async function start() {
   await server.register(exerciseRoutes, { prefix: '/api/exercises' });
   await server.register(prRoutes, { prefix: '/api/prs' });
   await server.register(trainerRoutes, { prefix: '/api/trainer' });
+  await server.register(stravaRoutes, { prefix: '/api/strava' });
 
   const port = parseInt(process.env.PORT || '3000', 10);
   const host = process.env.HOST || '0.0.0.0';
