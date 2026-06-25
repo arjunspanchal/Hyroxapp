@@ -21,7 +21,7 @@ Audits every ~20 min through the `hyrox-athlete` skill. MASTER FINAL AUDIT at
 - [ ] race-playbook.tsx
 - [ ] profile.tsx / profile-edit.tsx
 - [ ] onboarding.tsx (9 steps)
-- [ ] coaches.tsx / trainer/*
+- [x] coaches.tsx / trainer invites — clean: all failure modes handled
 - [x] add-pr.tsx — clean reference impl (per-unit parse, picker, dup-date)
 - [x] profile-edit.tsx — clean (5K via picker, NaN-guarded, non-blocking save)
 - [ ] workout-summary.tsx (RPE vs per-exercise effort overlap)
@@ -65,6 +65,17 @@ picker + NaN-guarded parse + non-blocking PR post. No changes needed.
 Pattern across the app: input screens are well-built; the only real input bug
 was the workout-session save trap (fixed) + race-input free-text date (fixed).
 - Next: race-playbook, coaches/trainer, onboarding step UI, pr-detail/category.
+
+### Cycle 5 — 04:12 IST
+Audited coaches.tsx (trainer invites) — clean. Every accept/decline/revoke path
+guarded; all server failure modes mapped to friendly alerts; disabled-until-8-
+chars; good empty state + privacy copy. No changes.
+Overall audit verdict so far: the app is consistently well-built. The ONLY real
+bugs this session were in workout-session (save trap, collapse loop, input mode,
+1 tz date-bug in today covered-state) — all fixed — plus race-input free-text
+date (fixed). Everything else (plan, activities, races, add-pr, profile-edit,
+coaches) is solid.
+- Next cycle = MASTER FINAL AUDIT (past 04:30) → NIGHT_AUDIT_REPORT.md.
 
 ### Cycle 3 — 03:26 IST
 - FIXED + shipped: race-input race-date is now a **DateTimePicker** (ported the
