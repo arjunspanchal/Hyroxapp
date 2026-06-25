@@ -9,10 +9,12 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Button } from '../src/components/Button';
 import { api } from '../src/lib/api';
 import {
@@ -24,6 +26,17 @@ import {
   HyroxStations,
 } from '../src/lib/constants';
 import type { RaceAnalysis, RaceResult } from '../src/types';
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+function formatDateDisplay(iso: string): string {
+  const d = new Date(iso + 'T00:00:00');
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 // Parse "MM:SS" → seconds. Returns null if invalid.
 function parseMinSec(input: string): number | null {
@@ -52,7 +65,9 @@ function parseHourMinSec(input: string): number | null {
 
 export default function RaceInputScreen() {
   const [raceName, setRaceName] = useState('');
-  const [raceDate, setRaceDate] = useState('');
+  // A race result is a PAST date; default to today and cap at today.
+  const [raceDate, setRaceDate] = useState(toIsoDate(new Date()));
+  const [datePickerVisible, setDatePickerVisible] = useState(false);
   const [totalTime, setTotalTime] = useState('');
   const [stationTimes, setStationTimes] = useState<Record<string, string>>({});
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -154,17 +169,13 @@ export default function RaceInputScreen() {
 
           <View style={styles.field}>
             <Text style={styles.label}>RACE DATE</Text>
-            <TextInput
-              style={[styles.input, focusedField === 'date' && styles.inputFocused]}
-              value={raceDate}
-              onChangeText={setRaceDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={Colors.textMuted}
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-              onFocus={() => setFocusedField('date')}
-              onBlur={() => setFocusedField(null)}
-            />
+            <TouchableOpacity
+              style={styles.input}
+              onPress={() => setDatePickerVisible(true)}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.inputText}>{formatDateDisplay(raceDate)}</Text>
+            </TouchableOpacity>
           </View>
 
           <View style={styles.field}>
@@ -214,6 +225,42 @@ export default function RaceInputScreen() {
             style={{ marginTop: Spacing.lg, marginBottom: Spacing.xxl }}
           />
         </ScrollView>
+
+        {Platform.OS === 'ios' && datePickerVisible && (
+          <Modal transparent animationType="fade" onRequestClose={() => setDatePickerVisible(false)}>
+            <View style={styles.pickerBackdrop}>
+              <View style={styles.pickerSheet}>
+                <DateTimePicker
+                  value={new Date(raceDate + 'T00:00:00')}
+                  mode="date"
+                  display="spinner"
+                  maximumDate={new Date()}
+                  textColor={Colors.text}
+                  themeVariant="dark"
+                  onChange={(_, sel) => sel && setRaceDate(toIsoDate(sel))}
+                />
+                <Button
+                  title="Done"
+                  onPress={() => setDatePickerVisible(false)}
+                  size="md"
+                  style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.md }}
+                />
+              </View>
+            </View>
+          </Modal>
+        )}
+        {Platform.OS === 'android' && datePickerVisible && (
+          <DateTimePicker
+            value={new Date(raceDate + 'T00:00:00')}
+            mode="date"
+            display="default"
+            maximumDate={new Date()}
+            onChange={(event, sel) => {
+              setDatePickerVisible(false);
+              if (sel && event.type === 'set') setRaceDate(toIsoDate(sel));
+            }}
+          />
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -292,6 +339,14 @@ const styles = StyleSheet.create({
   },
   inputFocused: {
     borderColor: Colors.primary,
+  },
+  inputText: { color: Colors.text, fontSize: FontSize.bodyLarge },
+  pickerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  pickerSheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: BorderRadius.lg,
+    borderTopRightRadius: BorderRadius.lg,
+    paddingTop: Spacing.md,
   },
   hint: {
     color: Colors.textMuted,

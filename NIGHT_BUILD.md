@@ -55,3 +55,12 @@ Audited the races flow + onboarding submit. No crashes/broken flows. Findings
 - races.tsx, race-form.tsx (date picker ✓), race-analysis.tsx (null/zero-safe),
   onboarding submit (non-blocking PR+plan, local-date, good errors) — all clean.
 - Next: onboarding steps UI, profile/profile-edit, workout-summary, race-playbook.
+
+### Cycle 3 — 03:26 IST
+- FIXED + shipped: race-input race-date is now a **DateTimePicker** (ported the
+  proven race-form pattern), capped at today (a result is a past date), default
+  today. Removes the error-prone free-text `YYYY-MM-DD` typing. Type-checked +
+  OTA pushed.
+- Remaining race-input items (run splits, MM:SS auto-colon) still logged for the
+  report — they need product/data decisions, not blind changes.
+- Next: onboarding steps UI, profile/profile-edit, workout-summary, race-playbook.
