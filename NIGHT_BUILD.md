@@ -22,7 +22,8 @@ Audits every ~20 min through the `hyrox-athlete` skill. MASTER FINAL AUDIT at
 - [ ] profile.tsx / profile-edit.tsx
 - [ ] onboarding.tsx (9 steps)
 - [ ] coaches.tsx / trainer/*
-- [ ] add-pr.tsx / pr screens
+- [x] add-pr.tsx — clean reference impl (per-unit parse, picker, dup-date)
+- [x] profile-edit.tsx — clean (5K via picker, NaN-guarded, non-blocking save)
 - [ ] workout-summary.tsx (RPE vs per-exercise effort overlap)
 - [ ] cross-cutting: timezone date math, empty states, touch targets, loading
 
@@ -55,6 +56,15 @@ Audited the races flow + onboarding submit. No crashes/broken flows. Findings
 - races.tsx, race-form.tsx (date picker ✓), race-analysis.tsx (null/zero-safe),
   onboarding submit (non-blocking PR+plan, local-date, good errors) — all clean.
 - Next: onboarding steps UI, profile/profile-edit, workout-summary, race-playbook.
+
+### Cycle 4 — 03:50 IST
+Audited add-pr.tsx and profile-edit.tsx — both clean, no bugs. add-pr is the
+reference for input screens (per-unit value parse, date picker, worse-than-PR
+confirm, disabled-until-ready, dup-date handling). profile-edit's 5K uses a
+picker + NaN-guarded parse + non-blocking PR post. No changes needed.
+Pattern across the app: input screens are well-built; the only real input bug
+was the workout-session save trap (fixed) + race-input free-text date (fixed).
+- Next: race-playbook, coaches/trainer, onboarding step UI, pr-detail/category.
 
 ### Cycle 3 — 03:26 IST
 - FIXED + shipped: race-input race-date is now a **DateTimePicker** (ported the
