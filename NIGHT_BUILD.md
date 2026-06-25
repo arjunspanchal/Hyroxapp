@@ -1,0 +1,42 @@
+# Overnight athlete-lens audit — 2026-06-26
+
+Autonomous build while the founder sleeps. Branch: `overnight-athlete-build`.
+Audits every ~20 min through the `hyrox-athlete` skill. MASTER FINAL AUDIT at
+~04:30 IST → simple report in `NIGHT_AUDIT_REPORT.md`. Stop ~05:00 IST.
+
+## Rules
+- No questions (founder asleep). Fix only clear, correct things; document the
+  judgement calls for morning review. Type-check + OTA each cycle. Commit on
+  the branch. Append findings here.
+- Big/structural/founder-IP items (e.g. rounds-aware circuit session) are
+  PROPOSED in the report, NOT built blind.
+
+## Screen audit checklist (athlete lens)
+- [x] today.tsx — heavily revamped earlier; calendar height fixed
+- [x] workout-session.tsx — major revamp (input mode, timer, picker, effort
+      slider, guides, load logging, save fix, collapse fix)
+- [x] plan.tsx — reviewed: clean (hooks above returns, good states)
+- [x] progress.tsx (Activities) — clean: good empty/loading states, hooks ok
+- [ ] races.tsx / race-input / race-form / race-analysis
+- [ ] race-playbook.tsx
+- [ ] profile.tsx / profile-edit.tsx
+- [ ] onboarding.tsx (9 steps)
+- [ ] coaches.tsx / trainer/*
+- [ ] add-pr.tsx / pr screens
+- [ ] workout-summary.tsx (RPE vs per-exercise effort overlap)
+- [ ] cross-cutting: timezone date math, empty states, touch targets, loading
+
+## Known structural item (for report, not blind build)
+Hybrid sessions use ONE timer/log per exercise → can't do rounds or rep-by-rep
+intervals with rest. Real Hyrox training (per TrainRox/HyCrew research) is a
+CIRCUIT with auto round tracking + rest. Needs a `format: circuit|straight` +
+rounds on the workout model and a redesigned session player. PROPOSE in report.
+
+## Cycle log
+### Cycle 1 — 02:38 IST
+- Time-anchored; researched Hyrox app UX (TrainRox/HyCrew: round tracking,
+  station splits, rest timers, Watch glanceability).
+- Protective checkpoint commit `fe0eba6` (all session work).
+- Audited plan.tsx (clean). Scanned for tz date bugs (only minor cutoff in
+  useNewPRsThisWeek). Created this log + skill.
+- Next: audit progress.tsx + races flow.
