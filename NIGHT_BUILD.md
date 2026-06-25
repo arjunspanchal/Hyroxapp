@@ -17,7 +17,7 @@ Audits every ~20 min through the `hyrox-athlete` skill. MASTER FINAL AUDIT at
       slider, guides, load logging, save fix, collapse fix)
 - [x] plan.tsx — reviewed: clean (hooks above returns, good states)
 - [x] progress.tsx (Activities) — clean: good empty/loading states, hooks ok
-- [ ] races.tsx / race-input / race-form / race-analysis
+- [x] races.tsx / race-input / race-form / race-analysis — see cycle 2
 - [ ] race-playbook.tsx
 - [ ] profile.tsx / profile-edit.tsx
 - [ ] onboarding.tsx (9 steps)
@@ -40,3 +40,18 @@ rounds on the workout model and a redesigned session player. PROPOSE in report.
 - Audited plan.tsx (clean). Scanned for tz date bugs (only minor cutoff in
   useNewPRsThisWeek). Created this log + skill.
 - Next: audit progress.tsx + races flow.
+
+### Cycle 2 — 03:03 IST
+Audited the races flow + onboarding submit. No crashes/broken flows. Findings
+(enhancements — logged for review, not changed blind on a working screen):
+- **race-input.tsx**: race DATE is free-text `YYYY-MM-DD`, but race-form.tsx
+  uses a proper DateTimePicker → inconsistent + error-prone. RECOMMEND porting
+  the race-form picker pattern to race-input.
+- **race-input.tsx**: captures the 8 STATION times but NOT the 8 run splits —
+  half the race is unlogged. RECOMMEND adding run-segment fields (needs a small
+  data shape decision, hence not done blind).
+- **race-input.tsx**: `MM:SS` requires manually typing the colon; "1230" fails
+  with an alert. Minor: could auto-insert the colon.
+- races.tsx, race-form.tsx (date picker ✓), race-analysis.tsx (null/zero-safe),
+  onboarding submit (non-blocking PR+plan, local-date, good errors) — all clean.
+- Next: onboarding steps UI, profile/profile-edit, workout-summary, race-playbook.
