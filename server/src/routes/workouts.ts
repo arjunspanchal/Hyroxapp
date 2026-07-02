@@ -411,6 +411,106 @@ export async function workoutRoutes(server: FastifyInstance) {
     return { exercise_log: log };
   });
 
+  // POST /api/workouts/:id/exercise-logs/batch — save ALL of an exercise's
+  // logs in one atomic insert. `replace: true` first deletes the caller's
+  // UNLINKED (workout_log_id null) logs for that exercise, making re-save
+  // ("Update") idempotent instead of duplicating rows. Logs already linked
+  // to a completed workout are never touched.
+  server.post('/:id/exercise-logs/batch', async (request, reply) => {
+    const userId = getUserId(request);
+    const body = request.body as {
+      exercise_id: string;
+      replace?: boolean;
+      logs: Array<{
+        set_number?: number;
+        actual_sets?: number;
+        actual_reps?: number;
+        actual_weight?: string;
+        actual_duration_seconds?: number;
+        actual_distance_meters?: number;
+        notes?: string;
+      }>;
+    };
+
+    if (!body.exercise_id || !Array.isArray(body.logs) || body.logs.length === 0) {
+      reply.code(400).send({ error: 'exercise_id and a non-empty logs array are required' });
+      return;
+    }
+    if (body.logs.length > 50) {
+      reply.code(400).send({ error: 'too_many_logs' });
+      return;
+    }
+
+    // Ownership: exercise → workout → plan_week → training_plan.user_id.
+    const { data: owned } = await supabase
+      .from('exercises')
+      .select('id, workouts!inner(plan_weeks!inner(training_plans!inner(user_id)))')
+      .eq('id', body.exercise_id)
+      .eq('workouts.plan_weeks.training_plans.user_id', userId)
+      .maybeSingle();
+    if (!owned) {
+      reply.code(404).send({ error: 'exercise_not_found' });
+      return;
+    }
+
+    const intInRange = (v: unknown, max: number): number | null | undefined => {
+      if (v === undefined || v === null) return v as null | undefined;
+      const n = typeof v === 'number' ? v : NaN;
+      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > max) return undefined;
+      return n;
+    };
+
+    const rows: any[] = [];
+    for (const l of body.logs) {
+      const setNumber = intInRange(l.set_number, 100);
+      const actualSets = intInRange(l.actual_sets, 100);
+      const actualReps = intInRange(l.actual_reps, 10000);
+      const actualDuration = intInRange(l.actual_duration_seconds, 24 * 3600);
+      const actualDistance = intInRange(l.actual_distance_meters, 1_000_000);
+      if ([setNumber, actualSets, actualReps, actualDuration, actualDistance].includes(undefined)) {
+        reply.code(400).send({ error: 'invalid_numeric_field' });
+        return;
+      }
+      rows.push({
+        user_id: userId,
+        exercise_id: body.exercise_id,
+        workout_log_id: null,
+        set_number: setNumber ?? null,
+        actual_sets: actualSets ?? null,
+        actual_reps: actualReps ?? null,
+        actual_weight: typeof l.actual_weight === 'string' ? l.actual_weight.slice(0, 100) : null,
+        actual_duration_seconds: actualDuration ?? null,
+        actual_distance_meters: actualDistance ?? null,
+        notes: typeof l.notes === 'string' ? l.notes.slice(0, 2000) : null,
+      });
+    }
+
+    if (body.replace) {
+      const { error: delErr } = await supabase
+        .from('exercise_logs')
+        .delete()
+        .eq('user_id', userId)
+        .eq('exercise_id', body.exercise_id)
+        .is('workout_log_id', null);
+      if (delErr) {
+        reply.code(500).send({ error: 'Failed to replace previous logs' });
+        return;
+      }
+    }
+
+    const { data: logs, error } = await supabase
+      .from('exercise_logs')
+      .insert(rows)
+      .select('*');
+
+    if (error || !logs) {
+      reply.code(500).send({ error: 'Failed to save exercise logs' });
+      return;
+    }
+
+    return { exercise_logs: logs };
+  });
+
   // POST /api/workouts/:id/complete — mark workout as completed, link exercise logs
   server.post('/:id/complete', async (request, reply) => {
     const userId = getUserId(request);

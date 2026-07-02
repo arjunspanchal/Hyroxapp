@@ -37,6 +37,7 @@ import type { Exercise, ExerciseLog } from '../src/types';
 import { annotateWorkout } from '../src/lib/annotations/annotateWorkout';
 import { substituteForStation } from '../src/lib/annotations/equipmentSwap';
 import { guideForExercise } from '../src/lib/exerciseGuides';
+import { useKeepAwake } from 'expo-keep-awake';
 import { useUnits } from '../src/hooks/useUnits';
 import { useUserPreferences } from '../src/hooks/useUserPreferences';
 import { formatDistance, type UnitsPreference } from '../src/lib/units';
@@ -151,7 +152,8 @@ export default function WorkoutSessionScreen() {
     exerciseLogIds,
     cardStates,
     setCardState,
-    addExerciseLogId,
+    setLogIdsForExercise,
+    clearDraft,
     loggedExerciseIds,
     markExerciseLogged,
     totalExercises,
@@ -204,101 +206,96 @@ export default function WorkoutSessionScreen() {
     }
   }, [annotatedWorkout, loggedExerciseIds]);
 
-  // ── per-card save handler. Persistence is sacred — payloads match the
-  //    pre-rework shape exactly. Sets POST one row per filled set; cardio
-  //    POSTs one row with duration/distance; freeform POSTs one row with notes.
+  // ── per-card save handler. One atomic batch per exercise with
+  //    replace-on-resave semantics (Update can't duplicate rows), a loud
+  //    failure alert (the old path console.warn'd and looked saved), and
+  //    logged-state only on FULL success — a partial save never fakes a ✓.
   const saveExercise = async (exercise: Exercise, card: CardState) => {
     if (!workout || savingId) return;
+    const mode = getExerciseInputMode(exercise);
+
+    // Build the rows to persist.
+    const rows: any[] = [];
+    if (mode === 'strength') {
+      card.setInputs.forEach((s, i) => {
+        const reps = s.reps ? parseInt(s.reps, 10) : NaN;
+        const weight = s.weight?.trim();
+        if (!weight && isNaN(reps)) return;
+        const row: any = { set_number: i + 1 };
+        if (!isNaN(reps)) row.actual_reps = reps;
+        if (weight) row.actual_weight = weight;
+        rows.push(row);
+      });
+      if (rows.length > 0 && composeNote(card)) rows[rows.length - 1].notes = composeNote(card);
+    } else if (mode === 'cardio') {
+      // Prefer the live stopwatch elapsed; fall back to typed duration.
+      const row: any = { set_number: 1 };
+      const elapsed = liveElapsedSeconds(card);
+      if (elapsed > 0) {
+        row.actual_duration_seconds = elapsed;
+      } else if (card.actualDuration) {
+        const secs = parseMinSec(card.actualDuration);
+        if (secs !== null) row.actual_duration_seconds = secs;
+      }
+      if (card.actualDistance) {
+        const dist = parseInt(card.actualDistance, 10);
+        if (!isNaN(dist)) row.actual_distance_meters = dist;
+      }
+      if (card.actualLoad.trim()) row.actual_weight = `${card.actualLoad.trim()} kg`;
+      if (composeNote(card)) row.notes = composeNote(card);
+      if (Object.keys(row).length > 1) rows.push(row);
+    } else {
+      const note = composeNote(card);
+      if (note) rows.push({ set_number: 1, notes: note });
+    }
+
+    if (rows.length === 0) {
+      Alert.alert('Nothing to save', 'Enter at least one value — or rate the effort — before saving.');
+      return;
+    }
+
     setSavingId(exercise.id);
     try {
-      const mode = getExerciseInputMode(exercise);
-      let savedAny = false;
-
-      if (mode === 'strength') {
-        for (let i = 0; i < card.setInputs.length; i++) {
-          const s = card.setInputs[i];
-          const reps = s.reps ? parseInt(s.reps, 10) : NaN;
-          const weight = s.weight?.trim();
-          if (!weight && isNaN(reps)) continue;
-          const body: any = {
-            exercise_id: exercise.id,
-            set_number: i + 1,
-          };
-          if (!isNaN(reps)) body.actual_reps = reps;
-          if (weight) body.actual_weight = weight;
-          if (i === card.setInputs.length - 1 && composeNote(card)) body.notes = composeNote(card);
-          try {
-            const r = await api.post<{ exercise_log: ExerciseLog }>(
-              `/api/workouts/${workout.id}/exercise-logs`,
-              body
-            );
-            addExerciseLogId(r.exercise_log.id);
-            savedAny = true;
-          } catch (err: any) {
-            console.warn('Failed to save set', i + 1, err.message);
-          }
-        }
-      } else if (mode === 'cardio') {
-        // Prefer the live stopwatch elapsed if running or paused with non-zero
-        // elapsed; fall back to typed actualDuration.
-        const elapsed = liveElapsedSeconds(card);
-        const body: any = {
-          exercise_id: exercise.id,
-          set_number: 1,
-        };
-        if (elapsed > 0) {
-          body.actual_duration_seconds = elapsed;
-        } else if (card.actualDuration) {
-          const secs = parseMinSec(card.actualDuration);
-          if (secs !== null) body.actual_duration_seconds = secs;
-        }
-        if (card.actualDistance) {
-          const dist = parseInt(card.actualDistance, 10);
-          if (!isNaN(dist)) body.actual_distance_meters = dist;
-        }
-        if (card.actualLoad.trim()) body.actual_weight = `${card.actualLoad.trim()} kg`;
-        if (composeNote(card)) body.notes = composeNote(card);
-        try {
-          const r = await api.post<{ exercise_log: ExerciseLog }>(
-            `/api/workouts/${workout.id}/exercise-logs`,
-            body
-          );
-          addExerciseLogId(r.exercise_log.id);
-          savedAny = true;
-        } catch (err: any) {
-          console.warn('Failed to save cardio log:', err.message);
-        }
-      } else {
-        const note = composeNote(card);
-        if (note) {
-          const body = {
-            exercise_id: exercise.id,
-            set_number: 1,
-            notes: note,
-          };
-          try {
-            const r = await api.post<{ exercise_log: ExerciseLog }>(
-              `/api/workouts/${workout.id}/exercise-logs`,
-              body
-            );
-            addExerciseLogId(r.exercise_log.id);
-            savedAny = true;
-          } catch (err: any) {
-            console.warn('Failed to save freeform log:', err.message);
-          }
-        }
-      }
-
-      if (savedAny) {
-        setCardState(exercise.id, (s) => ({ ...s, loggedAt: new Date().toISOString() }));
-        markExerciseLogged(exercise.id);
-        Vibration.vibrate(30);
-        // Auto-collapse and advance focus to next unlogged exercise
-        const nextUnlogged = annotatedWorkout?.exercises.find(
-          (e) => e.id !== exercise.id && !loggedExerciseIds.has(e.id)
+      let ids: string[] = [];
+      try {
+        const r = await api.post<{ exercise_logs: ExerciseLog[] }>(
+          `/api/workouts/${workout.id}/exercise-logs/batch`,
+          { exercise_id: exercise.id, replace: true, logs: rows }
         );
-        setExpandedId(nextUnlogged ? nextUnlogged.id : null);
+        ids = (r.exercise_logs ?? []).map((l) => l.id);
+      } catch (batchErr: any) {
+        // Transitional fallback: a server that predates the batch route
+        // 404s — save per-row like before (no replace semantics, but the
+        // athlete's data still lands).
+        if (/not found/i.test(String(batchErr?.message))) {
+          for (const row of rows) {
+            const r = await api.post<{ exercise_log: ExerciseLog }>(
+              `/api/workouts/${workout.id}/exercise-logs`,
+              { exercise_id: exercise.id, ...row }
+            );
+            ids.push(r.exercise_log.id);
+          }
+        } else {
+          throw batchErr;
+        }
       }
+
+      setLogIdsForExercise(exercise.id, ids);
+      setCardState(exercise.id, (s) => ({ ...s, loggedAt: new Date().toISOString() }));
+      markExerciseLogged(exercise.id);
+      Vibration.vibrate(30);
+      // Auto-collapse and advance focus to next unlogged exercise
+      const nextUnlogged = annotatedWorkout?.exercises.find(
+        (e) => e.id !== exercise.id && !loggedExerciseIds.has(e.id)
+      );
+      setExpandedId(nextUnlogged ? nextUnlogged.id : null);
+    } catch (err: any) {
+      // Loud + honest: nothing was marked logged, inputs are kept (and
+      // drafted locally), retry is one tap.
+      Alert.alert(
+        'Not saved',
+        `${exercise.name} could not be saved — ${err?.message || 'connection problem'}.\n\nYour entries are kept on this phone. Tap Save to retry.`
+      );
     } finally {
       setSavingId(null);
     }
@@ -307,6 +304,7 @@ export default function WorkoutSessionScreen() {
   // ── save-and-finish: navigate to summary, with confirm if partial.
   const finishAndNavigate = () => {
     if (!workout) return;
+    clearDraft(); // deliberate exit — the local safety copy is no longer needed
     const durationSeconds = Math.round((Date.now() - startedAtRef.current) / 1000);
     router.replace({
       pathname: '/workout-summary',
@@ -410,6 +408,7 @@ export default function WorkoutSessionScreen() {
             ? 'your run app'
             : 'Runna';
     const handleRunnaComplete = () => {
+      clearDraft();
       const durationSeconds = parseRunnaDuration(runnaDuration);
       const elapsed = Math.round((Date.now() - startedAtRef.current) / 1000);
       router.replace({
@@ -1022,6 +1021,9 @@ function CardioTimerModal(props: {
   onClose: (elapsedSecs: number) => void;
 }) {
   const { card, exercise, paceTarget } = props;
+  // Phone is propped on a treadmill/floor mid-effort — never let it sleep
+  // while the timer is up. (Only active while this modal is mounted.)
+  useKeepAwake();
   const [, setTick] = useState(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   // A "run" (no station, has distance) gets a Treadmill / Open-run choice;

@@ -189,6 +189,20 @@ export function useWorkout() {
     }
   }, [selectedWorkout]);
 
+  /**
+   * Silent refetch of WHATEVER week the user is currently viewing, keeping
+   * their selected day. Used by pull-to-refresh, focus-refetch (returning
+   * from a completed session), and post-skip — a bare fetchWeek() would
+   * yank the view back to the current week/today.
+   */
+  const refreshCurrentView = useCallback(() => {
+    return fetchWeek({
+      weekNumber: viewedWeekNumber ?? undefined,
+      preferredDay: selectedDayNumber,
+      silent: true,
+    });
+  }, [fetchWeek, viewedWeekNumber, selectedDayNumber]);
+
   const assignPlan = useCallback(async () => {
     try {
       setLoading(true);
@@ -222,5 +236,6 @@ export function useWorkout() {
     assignPlan,
     goToDate,
     refresh: fetchWeek,
+    refreshCurrentView,
   };
 }

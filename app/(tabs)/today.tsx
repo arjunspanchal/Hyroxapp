@@ -1,7 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Alert, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ExerciseCard } from '../../src/components/ExerciseCard';
 import { Card } from '../../src/components/Card';
@@ -56,6 +56,7 @@ export default function TodayScreen() {
     assignPlan,
     goToDate,
     navigating,
+    refreshCurrentView,
   } = useWorkout();
   const { user } = useAuth();
   const { profile } = useProfile();
@@ -64,16 +65,31 @@ export default function TodayScreen() {
   const { newPrs } = useNewPRsThisWeek();
   const [refreshing, setRefreshing] = useState(false);
 
-  // Pull-to-refresh refetches week + plan. PRs auto-refresh via
-  // useFocusEffect already.
+  // Pull-to-refresh refetches week + plan. (The old version read `.refresh`
+  // off the imported hook FUNCTION — a silent no-op, so pull-to-refresh
+  // never actually refreshed the week.)
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshPlan?.(), (useWorkout as any)?.refresh?.()]);
+      await Promise.all([refreshPlan?.(), refreshCurrentView()]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshPlan]);
+  }, [refreshPlan, refreshCurrentView]);
+
+  // Refetch the viewed week when the screen regains focus — this is how
+  // Today learns that a workout was completed in workout-session/summary.
+  // Skip the first focus (the mount effect already fetched).
+  const hadFirstFocus = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!hadFirstFocus.current) {
+        hadFirstFocus.current = true;
+        return;
+      }
+      refreshCurrentView();
+    }, [refreshCurrentView])
+  );
 
   // Render-time annotation: swap suggestions + pace targets. Pure function.
   // Memo invalidates on profile.updated_at so post-onboarding edits or
@@ -382,7 +398,9 @@ export default function TodayScreen() {
                 onPress={() => {
                   const isSkipped = selectedWorkout.status === 'skipped';
                   if (isSkipped) {
-                    setWorkoutStatus(selectedWorkout.id, 'pending').then(() => refreshPlan());
+                    setWorkoutStatus(selectedWorkout.id, 'pending').then(() =>
+                      Promise.all([refreshPlan(), refreshCurrentView()])
+                    );
                     return;
                   }
                   Alert.alert(
@@ -393,7 +411,10 @@ export default function TodayScreen() {
                       {
                         text: 'Skip',
                         style: 'destructive',
-                        onPress: () => setWorkoutStatus(selectedWorkout.id, 'skipped').then(() => refreshPlan()),
+                        onPress: () =>
+                          setWorkoutStatus(selectedWorkout.id, 'skipped').then(() =>
+                            Promise.all([refreshPlan(), refreshCurrentView()])
+                          ),
                       },
                     ]
                   );

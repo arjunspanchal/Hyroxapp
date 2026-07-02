@@ -1,6 +1,20 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../lib/api';
 import type { Workout, Exercise } from '../types';
+
+// Local session draft: everything the athlete has typed/timed, persisted so
+// an app kill / OS eviction mid-workout can't destroy the session. Cleared
+// when they finish. 24h TTL — an abandoned draft from last week shouldn't
+// resurrect into a new attempt at the same workout.
+const draftKey = (workoutId: string) => `arcus:sessionDraft:${workoutId}`;
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface SessionDraft {
+  savedAt: number;
+  cardStates: Record<string, CardState>;
+  logIdsByExercise: Record<string, string[]>;
+}
 
 type WorkoutWithExercises = Workout & { exercises: Exercise[] };
 
@@ -70,9 +84,16 @@ export function useWorkoutSession(workoutId: string | null) {
   const [workout, setWorkout] = useState<WorkoutWithExercises | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [exerciseLogIds, setExerciseLogIds] = useState<string[]>([]);
+  // Server log ids per exercise. Replace-on-save semantics: re-saving an
+  // exercise replaces its id set (the server deletes the old unlinked rows),
+  // so the flat list handed to /complete never contains dead ids.
+  const [logIdsByExercise, setLogIdsByExercise] = useState<Record<string, string[]>>({});
   const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
   const [loggedExerciseIds, setLoggedExerciseIds] = useState<Set<string>>(new Set());
+  // Draft persistence only starts after the restore attempt has completed,
+  // otherwise the debounced writer could clobber an existing draft with the
+  // freshly-seeded empty state.
+  const draftReady = useRef(false);
 
   const fetchWorkout = useCallback(async () => {
     if (!workoutId) return;
@@ -103,13 +124,62 @@ export function useWorkoutSession(workoutId: string | null) {
             : [],
         };
       }
+
+      // Restore an in-progress draft (app was killed / backgrounded away
+      // mid-session). Only exercises that still exist in the plan are
+      // restored; anything logged regains its checkmark.
+      try {
+        const raw = await AsyncStorage.getItem(draftKey(workoutId));
+        if (raw) {
+          const draft = JSON.parse(raw) as SessionDraft;
+          if (draft?.savedAt && Date.now() - draft.savedAt < DRAFT_TTL_MS && draft.cardStates) {
+            for (const exId of Object.keys(seeded)) {
+              if (draft.cardStates[exId]) {
+                seeded[exId] = { ...seeded[exId], ...draft.cardStates[exId] };
+              }
+            }
+            if (draft.logIdsByExercise) setLogIdsByExercise(draft.logIdsByExercise);
+            setLoggedExerciseIds(
+              new Set(Object.keys(seeded).filter((exId) => seeded[exId].loggedAt))
+            );
+          }
+        }
+      } catch {
+        /* corrupt draft — start clean */
+      }
+
       setCardStates(seeded);
+      draftReady.current = true;
     } catch (err: any) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
   }, [workoutId]);
+
+  // Debounced draft writer — every input keystroke lands here, so batch
+  // writes at 800ms. Cheap: a few KB of JSON.
+  useEffect(() => {
+    if (!workoutId || !draftReady.current) return;
+    const t = setTimeout(() => {
+      const draft: SessionDraft = { savedAt: Date.now(), cardStates, logIdsByExercise };
+      AsyncStorage.setItem(draftKey(workoutId), JSON.stringify(draft)).catch(() => {});
+    }, 800);
+    return () => clearTimeout(t);
+  }, [workoutId, cardStates, logIdsByExercise]);
+
+  const clearDraft = useCallback(() => {
+    if (workoutId) AsyncStorage.removeItem(draftKey(workoutId)).catch(() => {});
+  }, [workoutId]);
+
+  const setLogIdsForExercise = useCallback((exerciseId: string, ids: string[]) => {
+    setLogIdsByExercise((prev) => ({ ...prev, [exerciseId]: ids }));
+  }, []);
+
+  const exerciseLogIds = useMemo(
+    () => Object.values(logIdsByExercise).flat(),
+    [logIdsByExercise]
+  );
 
   useEffect(() => {
     fetchWorkout();
@@ -121,10 +191,6 @@ export function useWorkoutSession(workoutId: string | null) {
     },
     []
   );
-
-  const addExerciseLogId = useCallback((id: string) => {
-    setExerciseLogIds((prev) => [...prev, id]);
-  }, []);
 
   const markExerciseLogged = useCallback((exerciseId: string) => {
     setLoggedExerciseIds((prev) => {
@@ -147,7 +213,8 @@ export function useWorkoutSession(workoutId: string | null) {
     exerciseLogIds,
     cardStates,
     setCardState,
-    addExerciseLogId,
+    setLogIdsForExercise,
+    clearDraft,
     loggedExerciseIds,
     markExerciseLogged,
     totalExercises,
