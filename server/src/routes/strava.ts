@@ -16,10 +16,16 @@ const REDIRECT_URI =
 // Deep link back into the app after the callback completes. Must map to
 // app/strava-callback.tsx (expo-router route /strava-callback).
 const APP_DEEP_LINK = process.env.APP_DEEP_LINK || 'arcus://strava-callback';
-// HMAC secret for the OAuth `state` token. Falls back to the service key so
-// no extra env is strictly required, but a dedicated STRAVA_STATE_SECRET is
-// preferred.
-const STATE_SECRET = process.env.STRAVA_STATE_SECRET || process.env.SUPABASE_SERVICE_KEY || 'dev';
+// HMAC secret for the OAuth `state` token. Prefer a dedicated
+// STRAVA_STATE_SECRET; fall back to the (high-entropy) service key so the
+// deployed instance keeps working until that env is added. NEVER fall back
+// to a guessable literal — a forgeable state would let an attacker bind
+// their Strava account to an arbitrary user id. If neither env exists, a
+// random per-boot secret is used (states just won't survive restarts).
+const STATE_SECRET =
+  process.env.STRAVA_STATE_SECRET ||
+  process.env.SUPABASE_SERVICE_KEY ||
+  crypto.randomBytes(32).toString('hex');
 
 const STRAVA_OAUTH = 'https://www.strava.com/oauth/token';
 const STRAVA_AUTHORIZE = 'https://www.strava.com/oauth/authorize';
@@ -40,7 +46,13 @@ function verifyState(state: string | undefined): string | null {
   if (!state || !state.includes('.')) return null;
   const [payload, sig] = state.split('.');
   const expected = b64url(crypto.createHmac('sha256', STATE_SECRET).update(payload).digest());
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  // timingSafeEqual THROWS on length mismatch, and `sig` is attacker-supplied
+  // on the public /callback — guard the length first or a short sig crashes
+  // the request pre-auth.
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
   try {
     const { uid, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString());
     if (!uid || typeof exp !== 'number' || exp < Date.now()) return null;
@@ -71,33 +83,53 @@ async function getConnection(userId: string): Promise<Connection | null> {
   return (data as Connection) ?? null;
 }
 
+// Single-flight guard: Strava ROTATES the refresh_token on every refresh, so
+// two concurrent refreshes for the same user would have the second one use an
+// already-invalidated token — 502s now and a possibly-stale stored token that
+// forces the athlete to reconnect. Serialize per user; concurrent callers
+// share the in-flight promise.
+const refreshInFlight = new Map<string, Promise<string | null>>();
+
 /** Returns a non-expired access token, refreshing via Strava if needed. */
 async function freshAccessToken(conn: Connection): Promise<string | null> {
   const nowSec = Math.floor(Date.now() / 1000);
   if (conn.expires_at > nowSec + 60) return conn.access_token;
 
-  const res = await fetch(STRAVA_OAUTH, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
-      grant_type: 'refresh_token',
-      refresh_token: conn.refresh_token,
-    }),
-  });
-  if (!res.ok) return null;
-  const t = (await res.json()) as any;
-  await supabase
-    .from('strava_connections')
-    .update({
-      access_token: t.access_token,
-      refresh_token: t.refresh_token,
-      expires_at: t.expires_at,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('user_id', conn.user_id);
-  return t.access_token as string;
+  const existing = refreshInFlight.get(conn.user_id);
+  if (existing) return existing;
+
+  const p = (async (): Promise<string | null> => {
+    // Re-read the row: another instance/request may have already refreshed.
+    const latest = await getConnection(conn.user_id);
+    if (!latest) return null;
+    if (latest.expires_at > Math.floor(Date.now() / 1000) + 60) return latest.access_token;
+
+    const res = await fetch(STRAVA_OAUTH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET,
+        grant_type: 'refresh_token',
+        refresh_token: latest.refresh_token,
+      }),
+    });
+    if (!res.ok) return null;
+    const t = (await res.json()) as any;
+    await supabase
+      .from('strava_connections')
+      .update({
+        access_token: t.access_token,
+        refresh_token: t.refresh_token,
+        expires_at: t.expires_at,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', conn.user_id);
+    return t.access_token as string;
+  })().finally(() => refreshInFlight.delete(conn.user_id));
+
+  refreshInFlight.set(conn.user_id, p);
+  return p;
 }
 
 export async function stravaRoutes(server: FastifyInstance) {
@@ -194,7 +226,7 @@ export async function stravaRoutes(server: FastifyInstance) {
     const token = await freshAccessToken(conn);
     if (!token) return reply.code(502).send({ error: 'token_refresh_failed' });
 
-    const perPage = Math.min(parseInt((request.query as any)?.per_page ?? '30', 10) || 30, 100);
+    const perPage = Math.max(1, Math.min(parseInt((request.query as any)?.per_page ?? '30', 10) || 30, 100));
     const res = await fetch(`${STRAVA_API}/athlete/activities?per_page=${perPage}`, {
       headers: { Authorization: `Bearer ${token}` },
     });

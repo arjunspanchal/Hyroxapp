@@ -307,35 +307,23 @@ export async function workoutRoutes(server: FastifyInstance) {
     const userId = getUserId(request);
     const { id } = request.params as { id: string };
 
+    // Default-deny ownership: the !inner join means a workout whose plan
+    // chain is broken (or owned by someone else) simply doesn't resolve —
+    // the previous chained lookup failed OPEN when a sub-lookup returned
+    // null. Mirrors the /complete pattern below.
     const { data: workout } = await supabase
       .from('workouts')
-      .select('*')
+      .select('*, plan_weeks!inner(plan_id, training_plans!inner(user_id))')
       .eq('id', id)
+      .eq('plan_weeks.training_plans.user_id', userId)
       .single();
 
     if (!workout) {
       reply.code(404).send({ error: 'Workout not found' });
       return;
     }
-
-    // Verify ownership through plan
-    const { data: week } = await supabase
-      .from('plan_weeks')
-      .select('plan_id')
-      .eq('id', workout.plan_week_id)
-      .single();
-
-    if (week) {
-      const { data: plan } = await supabase
-        .from('training_plans')
-        .select('user_id')
-        .eq('id', week.plan_id)
-        .single();
-      if (plan && plan.user_id !== userId) {
-        reply.code(403).send({ error: 'Forbidden' });
-        return;
-      }
-    }
+    // Strip the join payload so the response shape is unchanged.
+    delete (workout as any).plan_weeks;
 
     const { data: exercises } = await supabase
       .from('exercises')
@@ -365,19 +353,52 @@ export async function workoutRoutes(server: FastifyInstance) {
       return;
     }
 
+    // Bind the log to an exercise the CALLER owns (exercise → workout →
+    // plan_week → training_plan.user_id). Without this, arbitrary
+    // exercise_ids could be logged against — self-scoped rows, but they'd
+    // pollute PR auto-detection with bogus values.
+    const { data: owned } = await supabase
+      .from('exercises')
+      .select('id, workouts!inner(plan_weeks!inner(training_plans!inner(user_id)))')
+      .eq('id', body.exercise_id)
+      .eq('workouts.plan_weeks.training_plans.user_id', userId)
+      .maybeSingle();
+    if (!owned) {
+      reply.code(404).send({ error: 'exercise_not_found' });
+      return;
+    }
+
+    // Sanitize numerics: finite, non-negative, sane upper bounds. Reject
+    // rather than coerce — a garbage value here becomes a fake PR later.
+    const intInRange = (v: unknown, max: number): number | null | undefined => {
+      if (v === undefined || v === null) return v as null | undefined;
+      const n = typeof v === 'number' ? v : NaN;
+      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > max) return undefined;
+      return n;
+    };
+    const setNumber = intInRange(body.set_number, 100);
+    const actualSets = intInRange(body.actual_sets, 100);
+    const actualReps = intInRange(body.actual_reps, 10000);
+    const actualDuration = intInRange(body.actual_duration_seconds, 24 * 3600);
+    const actualDistance = intInRange(body.actual_distance_meters, 1_000_000);
+    if ([setNumber, actualSets, actualReps, actualDuration, actualDistance].includes(undefined)) {
+      reply.code(400).send({ error: 'invalid_numeric_field' });
+      return;
+    }
+
     const { data: log, error } = await supabase
       .from('exercise_logs')
       .insert({
         user_id: userId,
         exercise_id: body.exercise_id,
         workout_log_id: null, // linked later at workout completion
-        set_number: body.set_number ?? null,
-        actual_sets: body.actual_sets ?? null,
-        actual_reps: body.actual_reps ?? null,
-        actual_weight: body.actual_weight ?? null,
-        actual_duration_seconds: body.actual_duration_seconds ?? null,
-        actual_distance_meters: body.actual_distance_meters ?? null,
-        notes: body.notes ?? null,
+        set_number: setNumber ?? null,
+        actual_sets: actualSets ?? null,
+        actual_reps: actualReps ?? null,
+        actual_weight: typeof body.actual_weight === 'string' ? body.actual_weight.slice(0, 100) : null,
+        actual_duration_seconds: actualDuration ?? null,
+        actual_distance_meters: actualDistance ?? null,
+        notes: typeof body.notes === 'string' ? body.notes.slice(0, 2000) : null,
       })
       .select('*')
       .single();
